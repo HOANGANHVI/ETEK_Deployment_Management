@@ -27,6 +27,15 @@ services:
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       SysIntegration__BaseUrl: ${SysIntegration__BaseUrl:-}
       SysIntegration__Enabled: ${SysIntegration__Enabled:-false}
+      SysIntegration__ClientId: ${SysIntegration__ClientId:-}
+      SysIntegration__ClientSecret: ${SysIntegration__ClientSecret:-}
+      SysIntegration__Username: ${SysIntegration__Username:-}
+      SysIntegration__Password: ${SysIntegration__Password:-}
+      SysIntegration__DepartmentId: ${SysIntegration__DepartmentId:-}
+      SysIntegration__SbuId: ${SysIntegration__SbuId:-}
+      # Default true = local Docker dev (matches appsettings.Development). Set false in .env for any shared/production run.
+      Access__AllowAnonymousRead: ${Access__AllowAnonymousRead:-true}
+      Admin__ApiKey: ${Admin__ApiKey:-}
     ports:
       - "${API_PORT:-8080}:8080"
     healthcheck:
@@ -49,6 +58,12 @@ services:
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       SysIntegration__BaseUrl: ${SysIntegration__BaseUrl:-}
       SysIntegration__Enabled: ${SysIntegration__Enabled:-false}
+      SysIntegration__ClientId: ${SysIntegration__ClientId:-}
+      SysIntegration__ClientSecret: ${SysIntegration__ClientSecret:-}
+      SysIntegration__Username: ${SysIntegration__Username:-}
+      SysIntegration__Password: ${SysIntegration__Password:-}
+      SysIntegration__DepartmentId: ${SysIntegration__DepartmentId:-}
+      SysIntegration__SbuId: ${SysIntegration__SbuId:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,6 +72,8 @@ services:
     build:
       context: ../src/frontend
       dockerfile: Dockerfile
+      args:
+        VITE_DATA_SOURCE: ${VITE_DATA_SOURCE:-sys}
     ports:
       - "${WEB_PORT:-5173}:80"
     depends_on:

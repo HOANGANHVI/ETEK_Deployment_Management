@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_DATA_SOURCE=sys
+ENV VITE_DATA_SOURCE=$VITE_DATA_SOURCE
 RUN npm run build
 
 FROM nginx:alpine
