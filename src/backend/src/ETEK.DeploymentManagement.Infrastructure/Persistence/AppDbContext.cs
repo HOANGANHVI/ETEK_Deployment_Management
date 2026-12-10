@@ -1,0 +1,88 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace ETEK.DeploymentManagement.Infrastructure.Persistence;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<SysRecord> SysRecords => Set<SysRecord>();
+    public DbSet<SysRecordRevision> SysRecordRevisions => Set<SysRecordRevision>();
+    public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
+    public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
+    public DbSet<PlanItemSnapshot> PlanItemSnapshots => Set<PlanItemSnapshot>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.HasDefaultSchema("app");
+
+        modelBuilder.Entity<SysRecord>(b =>
+        {
+            b.ToTable("sys_record");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Dataset).HasMaxLength(64);
+            b.Property(x => x.SysId).HasMaxLength(128);
+            b.Property(x => x.ParentSysId).HasMaxLength(128);
+            b.Property(x => x.PayloadHash).HasMaxLength(64);
+            b.HasIndex(x => new { x.Dataset, x.SysId }).IsUnique();   // idempotent upsert key
+            b.HasIndex(x => new { x.Dataset, x.ParentSysId });
+        });
+        modelBuilder.Entity<SysRecordRevision>(b =>
+        {
+            b.ToTable("sys_record_revision");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PayloadHash).HasMaxLength(64);
+            b.HasIndex(x => new { x.SysRecordId, x.CapturedAt });
+            b.HasOne<SysRecord>().WithMany().HasForeignKey(x => x.SysRecordId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<PlanItemSnapshot>(b =>
+        {
+            b.ToTable("plan_item_snapshot");
+            b.HasKey(x => new { x.ProjectId, x.ItemId });
+            b.Property(x => x.ProjectId).HasMaxLength(128);
+            b.Property(x => x.ItemId).HasMaxLength(128);
+            b.Property(x => x.LastState).HasMaxLength(16);
+            b.Property(x => x.FirstObservedState).HasMaxLength(16);
+            b.Property(x => x.PlanDueDate).HasMaxLength(40);
+            b.Property(x => x.FirstObservedAt).HasConversion<UtcConverter>();
+            b.Property(x => x.LastObservedAt).HasConversion<UtcConverter>();
+            b.Property(x => x.FirstOverdueAt).HasConversion<UtcNullableConverter>();
+            b.Property(x => x.DoneObservedAt).HasConversion<UtcNullableConverter>();
+        });
+        modelBuilder.Entity<AuditLogEntry>(b =>
+        {
+            b.ToTable("audit_log");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Actor).HasMaxLength(128);
+            b.Property(x => x.Action).HasMaxLength(64);
+            b.Property(x => x.Target).HasMaxLength(128);
+            b.Property(x => x.Outcome).HasMaxLength(32);
+            b.Property(x => x.Detail).HasMaxLength(1000);
+            b.HasIndex(x => x.At);
+        });
+        modelBuilder.Entity<SyncRun>(b =>
+        {
+            b.ToTable("sync_run");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Dataset).HasMaxLength(64);
+            b.Property(x => x.Trigger).HasMaxLength(32);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.ErrorCode).HasMaxLength(64);
+            b.Property(x => x.ErrorMessage).HasMaxLength(1000);
+            b.HasIndex(x => new { x.Dataset, x.StartedAt });
+        });
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // All timestamps are UTC; force Kind=Utc on read so they serialize with 'Z' on every provider.
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
+        configurationBuilder.Properties<DateTime?>().HaveConversion<UtcNullableConverter>();
+    }
+
+    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
+        v => v.ToUniversalTime(), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+    private sealed class UtcNullableConverter() : ValueConverter<DateTime?, DateTime?>(
+        v => v == null ? v : v.Value.ToUniversalTime(), v => v == null ? v : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc));
+}

@@ -1,0 +1,31 @@
+{
+  "product": "ETEK Deployment Management",
+  "version": "1.0.0",
+  "baseline_date": "2026-11-19",
+  "document_count": 21,
+  "documents": [
+    "CLAUDE.md",
+    "README.md",
+    "docs/00_PROJECT_BASELINE.md",
+    "docs/01_PRODUCT_REQUIREMENTS.md",
+    "docs/02_SCOPE_AND_CONSTRAINTS.md",
+    "docs/03_DECISION_LOG.md",
+    "docs/04_FUNCTIONAL_SPECIFICATION.md",
+    "docs/05_USER_ROLES_AND_PERMISSIONS.md",
+    "docs/06_DASHBOARD_SPECIFICATION.md",
+    "docs/07_EMPLOYEE_MANAGEMENT_SPEC.md",
+    "docs/08_PROJECT_TASK_MONITORING_SPEC.md",
+    "docs/09_OVERDUE_AND_ALERT_SPEC.md",
+    "docs/10_WORKLOAD_AND_REPORTING_SPEC.md",
+    "docs/11_SYS_API_INTEGRATION_SPEC.md",
+    "docs/12_DATA_MODEL_SPECIFICATION.md",
+    "docs/13_DATA_SYNC_AND_HISTORY_SPEC.md",
+    "docs/14_SYSTEM_ARCHITECTURE.md",
+    "docs/15_UI_UX_DESIGN_GUIDELINES.md",
+    "docs/16_TESTING_AND_ACCEPTANCE.md",
+    "docs/17_DEPLOYMENT_AND_OPERATIONS.md",
+    "docs/CHANGELOG.md"
+  ],
+  "security": "No credentials or secrets included",
+  "evidence_note": "SYS HAR/workflow observations are not official API contracts; validate live."
+}

@@ -1,0 +1,114 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Domain", "src/ETEK.DeploymentManagement.Domain/ETEK.DeploymentManagement.Domain.csproj", "{10000000-0000-0000-0000-000000000001}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Application", "src/ETEK.DeploymentManagement.Application/ETEK.DeploymentManagement.Application.csproj", "{10000000-0000-0000-0000-000000000002}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Infrastructure", "src/ETEK.DeploymentManagement.Infrastructure/ETEK.DeploymentManagement.Infrastructure.csproj", "{10000000-0000-0000-0000-000000000003}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Api", "src/ETEK.DeploymentManagement.Api/ETEK.DeploymentManagement.Api.csproj", "{10000000-0000-0000-0000-000000000004}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Worker", "src/ETEK.DeploymentManagement.Worker/ETEK.DeploymentManagement.Worker.csproj", "{10000000-0000-0000-0000-000000000005}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.IntegrationTests", "tests\ETEK.DeploymentManagement.IntegrationTests\ETEK.DeploymentManagement.IntegrationTests.csproj", "{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ETEK.DeploymentManagement.Domain.Tests", "tests\ETEK.DeploymentManagement.Domain.Tests\ETEK.DeploymentManagement.Domain.Tests.csproj", "{65731B00-3131-4A75-BBAA-6150461EFA89}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
+		Release|Any CPU = Release|Any CPU
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{10000000-0000-0000-0000-000000000001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Debug|x64.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Debug|x86.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Release|x64.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Release|x64.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Release|x86.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000001}.Release|x86.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|x64.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Debug|x86.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Release|x64.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Release|x64.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Release|x86.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000002}.Release|x86.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|x64.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Debug|x86.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Release|x64.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Release|x64.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Release|x86.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000003}.Release|x86.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|x64.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Debug|x86.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Release|x64.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Release|x64.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Release|x86.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000004}.Release|x86.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|x64.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Debug|x86.Build.0 = Debug|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Release|x64.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Release|x64.Build.0 = Release|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Release|x86.ActiveCfg = Release|Any CPU
+		{10000000-0000-0000-0000-000000000005}.Release|x86.Build.0 = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|x64.Build.0 = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Debug|x86.Build.0 = Debug|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|x64.ActiveCfg = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|x64.Build.0 = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|x86.ActiveCfg = Release|Any CPU
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1}.Release|x86.Build.0 = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|x64.Build.0 = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Debug|x86.Build.0 = Debug|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|Any CPU.Build.0 = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|x64.ActiveCfg = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|x64.Build.0 = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|x86.ActiveCfg = Release|Any CPU
+		{65731B00-3131-4A75-BBAA-6150461EFA89}.Release|x86.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{1774DAB4-94CD-4F05-A457-B42BAD58FFC1} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{65731B00-3131-4A75-BBAA-6150461EFA89} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+	EndGlobalSection
+EndGlobal
