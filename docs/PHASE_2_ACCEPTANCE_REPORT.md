@@ -162,3 +162,9 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 - **Đổi mật khẩu:** đổi trên SYS → sửa dòng `SysIntegration__Password=` trong `.env` → khởi động lại backend. Khi mật khẩu trống, backend báo `NotConfigured` và không gọi `/token` (không có nguy cơ khóa tài khoản).
 - **Lỗi đăng nhập rõ ràng hơn:** khi `/token` bị từ chối, thông báo đồng bộ có mã lỗi OAuth của SYS (chỉ mã ngắn `[a-z_]`, ví dụ `password_expired`, `invalid_grant`) kèm hướng dẫn sửa `.env`; không bao giờ ghi `error_description` hay nội dung khác của phản hồi.
 - Kiểm tra: backend 224 integration + 5 domain (thêm DotEnvTests, TokenErrorReasonTests).
+
+## 2026-12-17 — Chặn đăng nhập lặp làm khóa tài khoản SYS
+- Vấn đề: SYS khóa tài khoản sau 5 lần đăng nhập sai (Product Owner cung cấp). Trước đây mỗi dataset đến hạn lại gọi `/token` một lần, nên mật khẩu sai/hết hạn đủ khóa tài khoản trong một lượt đồng bộ.
+- Sửa: sau lần đầu SYS từ chối đăng nhập (HTTP 4xx, trừ 408/429), tiến trình không gọi `/token` nữa; lỗi `AuthFailed` vẫn hiển thị ở trạng thái đồng bộ. Sửa `.env` rồi khởi động lại để thử lại.
+- Giới hạn: trạng thái chặn nằm trong bộ nhớ. API và Worker mỗi tiến trình thử tối đa một lần, mỗi lần khởi động lại thêm một lần; không khởi động lại liên tục khi mật khẩu chưa đúng.
+- Kiểm thử: 228 integration + 5 domain đạt; không gọi SYS thật.

@@ -18,6 +18,9 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _token;
     private DateTimeOffset _expiresAt;
+    // Set after SYS rejects a sign-in. SYS locks the account after 5 failed attempts, so this process never retries
+    // the same credentials: configuration is read once at start-up, a restart is the way to try again.
+    private string? _rejected;
 
     public async Task<string> GetTokenAsync(CancellationToken ct)
     {
@@ -25,6 +28,9 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
         try
         {
             if (_token is not null && clock.UtcNow < _expiresAt - SafetyMargin) return _token;
+            if (_rejected is not null)
+                throw new SysIntegrationException(SysIntegrationException.AuthFailed,
+                    _rejected + " Sign-in is paused to avoid locking the account; fix the cause and restart the backend.");
             var o = options.Value;
             var missing = o.MissingSettings();
             if (missing.Count > 0)
@@ -44,8 +50,10 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
                 if (!resp.IsSuccessStatusCode)
                 {
                     var reason = await OAuthErrorCode(resp, ct);
-                    throw new SysIntegrationException(SysIntegrationException.AuthFailed,
-                        $"SYS token request failed with HTTP {(int)resp.StatusCode}" + (reason is null ? "." : $" ({reason}){Hint(reason)}."));
+                    var message = $"SYS token request failed with HTTP {(int)resp.StatusCode}" + (reason is null ? "." : $" ({reason}){Hint(reason)}.");
+                    // 4xx = SYS refused the sign-in. 408/429/5xx say nothing about the credentials and may be tried later.
+                    if ((int)resp.StatusCode is >= 400 and < 500 and not (408 or 429)) _rejected = message;
+                    throw new SysIntegrationException(SysIntegrationException.AuthFailed, message);
                 }
                 try
                 {

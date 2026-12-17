@@ -70,6 +70,24 @@ public class TokenErrorReasonTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest, 1)]
+    [InlineData(HttpStatusCode.Unauthorized, 1)]
+    [InlineData(HttpStatusCode.TooManyRequests, 6)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 6)]
+    public async Task A_refused_sign_in_is_never_repeated_so_the_account_is_not_locked(HttpStatusCode status, int tokenCalls)
+    {
+        var h = new ClientHarness();
+        var calls = 0;
+        h.Handler.Routes["/token"] = _ => { calls++; return FakeSysHandler.Json("""{"error":"invalid_grant"}""", status); };
+        for (var i = 0; i < 6; i++)
+        {
+            var ex = await Assert.ThrowsAsync<SysIntegrationException>(() => h.Client.SearchProjectsAsync(1, default));
+            Assert.Equal(SysIntegrationException.AuthFailed, ex.Code);
+        }
+        Assert.Equal(tokenCalls, calls);
+    }
+
+    [Theory]
     [InlineData("""{"error":"Bad Code With Spaces"}""")]
     [InlineData("""{"error":"a_very_long_code_that_is_definitely_longer_than_forty_chars"}""")]
     [InlineData("not json")]
