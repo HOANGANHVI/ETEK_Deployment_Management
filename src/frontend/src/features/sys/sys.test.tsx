@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { SysRoutes } from "./SysApp";
+import { refreshTarget } from "./SysShell";
 import { App } from "../../app/App";
 import { instantVn, sysDate } from "./sysApi";
 import { PlanTree } from "./SysPages";
@@ -34,8 +35,10 @@ let calls: string[];
 function mockApi(h: Handler) {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    expect(init?.method ?? "GET").toBe("GET");                    // the UI never writes
     const url = new URL(String(input), "http://localhost");
+    // the only non-GET a page may make on its own: asking the backend to re-read SYS
+    if (init?.method === "POST" && url.pathname === "/api/sys/refresh") return new Response(JSON.stringify({ changed: false, error: null }), { status: 200 });
+    expect(init?.method ?? "GET").toBe("GET");
     calls.push(url.pathname + url.search);
     const r = h(url);
     if (r === "network") throw new TypeError("fetch failed");
@@ -152,11 +155,23 @@ describe("SYS mode: honest data states", () => {
     expect(calls.filter((c) => c !== "/api/source" && c !== "/api/sys/summary")).toEqual([]);   // PARTIAL pages fetch only the verified summary
   });
 
-  it("admin page lists sync history and offers no trigger button", async () => {
-    mockApi((u) => u.pathname === "/api/source" ? { body: source() } : { body: [run(), run({ dataset: "solution", status: "Failed", errorCode: "AuthFailed", errorMessage: "HTTP 401" })] });
+  it("admin page keeps save and sync disabled until an admin key is typed, and never pre-fills the password", async () => {
+    mockApi((u) => u.pathname === "/api/source" ? { body: source() }
+      : u.pathname === "/api/sys-account" ? { body: { username: "sync-user", source: "env", hasPassword: true, updatedAt: null, rejected: null, canSave: true } }
+      : { body: [run(), run({ dataset: "solution", status: "Failed", errorCode: "AuthFailed", errorMessage: "HTTP 401" })] });
     open("/administration");
     expect(await screen.findByText("AuthFailed")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /đồng bộ ngay|sync now|chạy đồng bộ/i })).toBeNull();
+    expect(await screen.findByDisplayValue("sync-user")).toBeTruthy();
+    expect((screen.getByLabelText("Mật khẩu SYS") as HTMLInputElement).value).toBe("");
+    for (const name of ["Lưu và kiểm tra", "Đồng bộ ngay"]) expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Khóa quản trị"), { target: { value: "k" } });
+    expect((screen.getByRole("button", { name: "Đồng bộ ngay" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("opening a list or detail page asks for a refresh of that data only; summary pages do not", () => {
+    expect(refreshTarget("/projects")).toEqual({ page: "projects" });
+    expect(refreshTarget("/employees/e1")).toEqual({ page: "employee", id: "e1" });
+    for (const p of ["/", "/workload", "/tasks", "/overdue", "/administration"]) expect(refreshTarget(p)).toBeNull();
   });
 
   it("the other nav entries exist for every route", async () => {

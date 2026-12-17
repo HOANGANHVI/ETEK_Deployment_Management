@@ -10,6 +10,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<PlanItemSnapshot> PlanItemSnapshots => Set<PlanItemSnapshot>();
+    public DbSet<SysCredential> SysCredentials => Set<SysCredential>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +35,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.PayloadHash).HasMaxLength(64);
             b.HasIndex(x => new { x.SysRecordId, x.CapturedAt });
             b.HasOne<SysRecord>().WithMany().HasForeignKey(x => x.SysRecordId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<SysCredential>(b =>
+        {
+            b.ToTable("sys_credential");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Username).HasMaxLength(256);
+            b.Property(x => x.PasswordCipher).HasMaxLength(2000);
+            b.Property(x => x.RejectedMessage).HasMaxLength(1000);
         });
         modelBuilder.Entity<PlanItemSnapshot>(b =>
         {

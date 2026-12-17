@@ -24,7 +24,9 @@ public static class DependencyInjection
             services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
         services.AddSysIntegrationClients();
-        services.AddScoped<ISysSyncService, SysSyncService>();
+        services.AddScoped<SysSyncService>();
+        services.AddScoped<ISysSyncService>(sp => sp.GetRequiredService<SysSyncService>());
+        services.AddScoped<PageRefreshService>();
         services.AddOptions<WorkloadOptions>().Bind(configuration.GetSection(WorkloadOptions.SectionName));
         services.AddScoped<ISysDataQueries, SysDataQueries>();
         services.AddScoped<IWorkloadQueries, WorkloadQueries>();
@@ -43,10 +45,11 @@ public static class DependencyInjection
         }
         services.AddHttpClient("sys", Configure)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+        services.AddSingleton<ISysCredentialSource, DbCredentialSource>();
         // Singleton so the cached token is shared by every sync run.
         services.AddSingleton(sp => new SysTokenProvider(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient("sys"),
-            sp.GetRequiredService<IOptions<SysIntegrationOptions>>(), sp.GetRequiredService<IClock>()));
+            sp.GetRequiredService<IOptions<SysIntegrationOptions>>(), sp.GetRequiredService<IClock>(), sp.GetService<ISysCredentialSource>()));
         services.AddScoped<ISysReadClient>(sp => new SysReadClient(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient("sys"), sp.GetRequiredService<SysTokenProvider>(),
             sp.GetRequiredService<IOptions<SysIntegrationOptions>>(), sp.GetRequiredService<IClock>(),

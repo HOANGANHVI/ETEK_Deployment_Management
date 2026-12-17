@@ -1,7 +1,7 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { Icon, type IconName } from "../../shared/components/Icon";
-import { instantVn, sysApi, useAsync, type Async, type SourceStatus } from "./sysApi";
+import { DataVersion, instantVn, sysApi, useAsync, type Async, type SourceStatus } from "./sysApi";
 
 const SourceCtx = createContext<Async<SourceStatus> | null>(null);
 export function useSource(): Async<SourceStatus> {
@@ -51,10 +51,39 @@ function SourceBadge() {
   );
 }
 
+const LIST_PAGES: Record<string, string> = { projects: "projects", solutions: "solutions", requirements: "requirements", employees: "employees" };
+const DETAIL_PAGES: Record<string, string> = { projects: "project", solutions: "solution", requirements: "requirement", employees: "employee" };
+
+/** Which data opening this path should refresh. Summary pages (overview, workload, tasks) rely on the daily sync. */
+export function refreshTarget(path: string): { page: string; id?: string } | null {
+  const [section, id] = path.split("/").filter(Boolean);
+  if (!section || !LIST_PAGES[section]) return null;
+  return id ? { page: DETAIL_PAGES[section]!, id } : { page: LIST_PAGES[section]! };
+}
+
+/** Shows the stored data at once, then asks the backend to re-read SYS if it is stale. */
+function usePageRefresh(path: string, onChanged: () => void) {
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  useEffect(() => {
+    const target = refreshTarget(path);
+    setState({ busy: !!target, error: null });
+    if (!target) return;
+    let alive = true;
+    sysApi.refresh(target.page, target.id)
+      .then((r) => { if (!alive) return; setState({ busy: false, error: r?.error ?? null }); if (r?.changed) onChanged(); })
+      .catch(() => alive && setState({ busy: false, error: null }));   // the page itself already reports a backend outage
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+  return state;
+}
+
 export function SysShell() {
+  const [version, setVersion] = useState(0);
   const source = useAsync(sysApi.source, []);
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100);
   const loc = useLocation();
+  const refresh = usePageRefresh(loc.pathname, () => { setVersion((v) => v + 1); source.reload(); });
   return (
     <SourceCtx.Provider value={source}>
       <div className="app">
@@ -80,9 +109,11 @@ export function SysShell() {
           <header className="topbar">
             <button className="icon-btn menu-btn" onClick={() => setCollapsed((c) => !c)} aria-label="Menu"><Icon name="menu" /></button>
             <div className="crumbs"><strong>{loc.pathname === "/" ? "Tổng quan nguồn SYS" : "ETEK · SYS (chỉ đọc)"}</strong></div>
+            {refresh.busy && <small className="muted" aria-live="polite">Đang làm mới…</small>}
+            {refresh.error && <span className="source-chip warn" title={refresh.error}>Làm mới lỗi</span>}
             <SourceBadge />
           </header>
-          <main className="content"><Outlet /></main>
+          <main className="content"><DataVersion.Provider value={version}><Outlet /></DataVersion.Provider></main>
         </div>
       </div>
     </SourceCtx.Provider>

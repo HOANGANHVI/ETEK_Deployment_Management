@@ -177,6 +177,39 @@ namespace ETEK.DeploymentManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("sync_run", "app");
                 });
 
+            modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.SysCredential", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PasswordCipher")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RejectedMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("sys_credential", "app");
+                });
+
             modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.SysRecord", b =>
                 {
                     b.Property<Guid>("Id")

@@ -79,3 +79,16 @@ public sealed class AuditLogEntry
     public required string Outcome { get; set; }
     public string? Detail { get; set; }
 }
+
+/// <summary>The SYS sign-in saved from the app (single row). The password is encrypted and never returned by any API.</summary>
+public sealed class SysCredential
+{
+    public int Id { get; set; } = 1;
+    public required string Username { get; set; }
+    public required string PasswordCipher { get; set; }
+    public Guid Version { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public string? RejectedMessage { get; set; }
+    /// <summary>Rejected sign-ins since the last successful one; guards the SYS 5-attempt lockout.</summary>
+    public int FailedAttempts { get; set; }
+}

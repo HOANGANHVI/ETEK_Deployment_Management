@@ -434,21 +434,60 @@ export function SysOverviewPage() {
   );
 }
 
+function SysAccountCard({ onSynced }: { onSynced: () => void }) {
+  const account = useAsync(sysApi.account, []);
+  const [username, setUsername] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const [adminKey, setAdminKey] = useState("");   // memory only: never stored in the browser
+  const [busy, setBusy] = useState<"save" | "sync" | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const user = username ?? account.data?.username ?? "";
+
+  async function run(kind: "save" | "sync", action: () => Promise<{ ok: boolean; text: string }>) {
+    setBusy(kind); setMessage(null);
+    try { setMessage(await action()); }
+    catch (e) { setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
+    finally { setBusy(null); account.reload(); onSynced(); }
+  }
+  const save = () => run("save", async () => {
+    const r = await sysApi.saveAccount(user, password, adminKey);
+    if (r.ok) setPassword("");
+    return { ok: r.ok, text: r.ok ? "Đã lưu, đăng nhập SYS thành công." : `Đã lưu nhưng SYS không nhận: ${r.error}` };
+  });
+  const syncNow = () => run("sync", async () => {
+    const results = await sysApi.syncNow(adminKey);
+    const failed = results.filter((r) => r.status === "Failed" || r.status === "Partial");
+    return { ok: failed.length === 0, text: failed.length === 0 ? "Đồng bộ xong." : `Đồng bộ lỗi ${failed.length} nhóm dữ liệu: ${failed[0]!.errorMessage ?? failed[0]!.errorCode}` };
+  });
+
+  return (
+    <Card title="Tài khoản đồng bộ SYS">
+      <form className="account-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label>Tên đăng nhập SYS<input value={user} onChange={(e) => setUsername(e.target.value)} autoComplete="off" /></label>
+        <label>Mật khẩu SYS<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" placeholder={account.data?.hasPassword ? "Đã lưu (nhập để đổi)" : ""} /></label>
+        <label>Khóa quản trị<input type="password" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} autoComplete="off" /></label>
+        <div className="account-actions">
+          <button type="submit" className="btn primary" disabled={!!busy || !user || !password || !adminKey}>{busy === "save" ? "Đang kiểm tra…" : "Lưu và kiểm tra"}</button>
+          <button type="button" className="btn" disabled={!!busy || !adminKey} onClick={() => void syncNow()}>{busy === "sync" ? "Đang đồng bộ…" : "Đồng bộ ngay"}</button>
+        </div>
+      </form>
+      {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
+      {account.data?.rejected && !message && <p className="account-bad">{account.data.rejected}</p>}
+      {account.data && !account.data.canSave && <p className="account-bad">Chưa có Admin__ApiKey trên máy chủ nên chưa lưu được.</p>}
+      {account.data?.updatedAt && <p className="muted">Lưu lần cuối: {instantVn(account.data.updatedAt)}</p>}
+    </Card>
+  );
+}
+
 export function SysAdminPage() {
   const src = useSource();
   const runs = useAsync(() => sysApi.runs(50), []);
+  const reloadAll = () => { src.reload(); runs.reload(); };
   return (
     <>
-      <PageHeader title="Đồng bộ & Quản trị" description="Lịch sử đồng bộ từng dataset. Màn hình này chỉ xem; không có nút kích hoạt vì lệnh đồng bộ cần admin key không được đặt ở frontend." />
+      <PageHeader title="Đồng bộ & Quản trị" description="Tài khoản SYS và lịch sử đồng bộ." />
       <SyncStats source={src.data ?? null} runs={runs.data ?? null} />
-      <Card title="Cách chạy đồng bộ">
-        <ul className="plain-list">
-          <li>Worker định kỳ: <code>ETEK.DeploymentManagement.Worker</code> (Sync__IntervalMinutes, mặc định 30 – chu kỳ chính thức D-011 còn TBD).</li>
-          <li>Thủ công (quản trị): <code>POST /api/sync/run?dataset=…</code> với header <code>X-Admin-Key</code> – gọi từ máy quản trị, không từ trình duyệt này.</li>
-          <li>Dữ liệu cũ không bị xóa khi lần đồng bộ lỗi; giao diện luôn hiển thị lần thành công gần nhất.</li>
-        </ul>
-        {src.data && <p className="muted">Trạng thái cấu hình: {src.data.enabled ? "bật" : "tắt"} · {src.data.configured ? "đủ" : `thiếu ${src.data.missingSettings.length} thiết lập`}</p>}
-      </Card>
+      <SysAccountCard onSynced={reloadAll} />
       <Card title="Lịch sử đồng bộ (50 lần gần nhất)" className="flush-card">
         {runs.loading ? <LoadingState label="Đang tải…" /> : runs.error ? <Problem error={runs.error} retry={runs.reload} /> : <RunsTable runs={runs.data!} />}
       </Card>

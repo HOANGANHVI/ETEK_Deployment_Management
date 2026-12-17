@@ -168,3 +168,9 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 - Sửa: sau lần đầu SYS từ chối đăng nhập (HTTP 4xx, trừ 408/429), tiến trình không gọi `/token` nữa; lỗi `AuthFailed` vẫn hiển thị ở trạng thái đồng bộ. Sửa `.env` rồi khởi động lại để thử lại.
 - Giới hạn: trạng thái chặn nằm trong bộ nhớ. API và Worker mỗi tiến trình thử tối đa một lần, mỗi lần khởi động lại thêm một lần; không khởi động lại liên tục khi mật khẩu chưa đúng.
 - Kiểm thử: 228 integration + 5 domain đạt; không gọi SYS thật.
+
+## 2026-12-17 — Đồng bộ theo nhu cầu và màn hình tài khoản SYS (D-019)
+- Đồng bộ đầy đủ 06:00 hằng ngày; `POST /api/sys/refresh?page=…` làm mới dữ liệu của trang nếu cũ hơn 15 phút; `GET/PUT /api/sys-account`; thẻ "Tài khoản đồng bộ SYS" ở trang Đồng bộ & Quản trị.
+- Migration mới `AddSysCredential` (chỉ tạo bảng).
+- Kiểm thử: 234 integration + 5 domain + 97 frontend đạt, frontend build được. CHƯA kiểm tra với SYS thật hay PostgreSQL thật.
+- Giới hạn: khi có người bấm lưu, khóa quản trị và mật khẩu đi qua HTTP nếu chưa bật HTTPS; chỉ dùng trên máy/mạng tin cậy.

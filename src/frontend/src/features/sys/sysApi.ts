@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 /**
  * Typed client for the ETEK backend (/api/...). The browser never talks to SYS and holds no credentials.
- * All calls are GET: there is intentionally no sync trigger here (it needs an admin key that must not live in the frontend).
+ * Reads are GET. The only other calls: page refresh (backend re-reads SYS when stale) and, with an admin key typed by the
+ * user and kept in memory only, saving the SYS account and "sync now". The SYS password is sent once and never read back.
  * Status/date values arrive as RAW strings from SYS; their meaning is unconfirmed, so nothing here interprets them.
  */
 
@@ -95,8 +96,26 @@ export interface PeopleSummary {
 }
 export interface AssigneeSummary { accounts: number; assignments: number; accountsWithOverdue: number; assignmentsByState: SummaryBucket[]; accountsByItemCount: SummaryBucket[] }
 
+export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
+export interface RefreshResult { changed: boolean; error: string | null }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
+}
+
+async function send<T>(method: "POST" | "PUT", path: string, body?: unknown, adminKey?: string): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (adminKey) headers["X-Admin-Key"] = adminKey;
+  let res: Response;
+  try { res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
+  catch { throw new ApiError(0, "Không kết nối được ETEK Backend. Kiểm tra API đã chạy chưa."); }
+  if (!res.ok) {
+    let detail = "";
+    try { const p = await res.json(); detail = p.detail ?? p.title ?? ""; } catch { /* non-JSON error body */ }
+    throw new ApiError(res.status, `HTTP ${res.status}${detail ? ` – ${detail}` : ""}`);
+  }
+  return (await res.json()) as T;
 }
 
 async function get<T>(path: string, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
@@ -116,6 +135,10 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
 }
 
 export const sysApi = {
+  refresh: (page: string, id?: string) => send<RefreshResult>("POST", `/api/sys/refresh?page=${page}${id ? `&id=${encodeURIComponent(id)}` : ""}`),
+  account: () => get<SysAccount>("/api/sys-account"),
+  saveAccount: (username: string, password: string, adminKey: string) => send<{ ok: boolean; error: string | null }>("PUT", "/api/sys-account", { username, password }, adminKey),
+  syncNow: (adminKey: string) => send<SyncRun[]>("POST", "/api/sync/run", undefined, adminKey),
   source: () => get<SourceStatus>("/api/source"),
   employees: (p: { q?: string; page?: number; pageSize?: number; dir?: string; roster?: boolean }) => get<Paged<EmployeeItem>>("/api/sys/employees", p),
   employee: (id: string) => get<EmployeeDetail>(`/api/sys/employees/${encodeURIComponent(id)}`),
@@ -139,18 +162,25 @@ export const sysApi = {
 
 export interface Async<T> { data: T | null; error: ApiError | null; loading: boolean; reload: () => void }
 
+/** Bumped after a page refresh brought new data: every useAsync below re-reads without blanking the screen. */
+export const DataVersion = createContext(0);
+
 /** Minimal fetch hook: keeps no stale data across dependency changes and never fabricates a value on error. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
   const [state, setState] = useState<{ data: T | null; error: ApiError | null; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
+  const version = useContext(DataVersion);
+  const seenVersion = useRef(version);
   useEffect(() => {
     let alive = true;
-    setState({ data: null, error: null, loading: true });
+    const silent = seenVersion.current !== version;
+    seenVersion.current = version;
+    if (!silent) setState({ data: null, error: null, loading: true });
     fn().then((data) => alive && setState({ data, error: null, loading: false }))
       .catch((e) => alive && setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, String(e?.message ?? e)), loading: false }));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick]);
+  }, [...deps, tick, version]);
   return { ...state, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 

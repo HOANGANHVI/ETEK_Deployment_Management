@@ -22,7 +22,7 @@ namespace ETEK.DeploymentManagement.Infrastructure.Sync;
 /// </summary>
 public sealed class SysSyncService(
     AppDbContext db, ISysReadClient sys, IClock clock, IOptions<SysIntegrationOptions> options,
-    ILogger<SysSyncService> logger, IOptions<SyncScheduleOptions>? schedule = null) : ISysSyncService
+    ILogger<SysSyncService> logger, IOptions<SyncScheduleOptions>? schedule = null, ISysCredentialSource? credentials = null) : ISysSyncService
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new();
 
@@ -69,7 +69,9 @@ public sealed class SysSyncService(
         {
             var o = options.Value;
             if (!o.Enabled) throw new SysIntegrationException(SysIntegrationException.Disabled, "SYS integration is disabled (SysIntegration__Enabled=false).");
-            var missing = o.MissingSettings();
+            var account = credentials is null ? null : await credentials.GetAsync(ct);
+            var missing = account is null ? o.MissingSettings() : o.MissingSettings(account.Username, account.Password);
+            if (account?.Rejected is { } why) throw new SysIntegrationException(SysIntegrationException.AuthFailed, why);
             if (missing.Count > 0) throw new SysIntegrationException(SysIntegrationException.NotConfigured, "SYS integration is not configured: " + string.Join(", ", missing));
 
             if (dataset == SysDatasets.ProjectPlan) { await SyncPlansAsync(run, ct); await RecordSnapshotsAsync(run, ct); }
@@ -247,27 +249,7 @@ public sealed class SysSyncService(
         {
             ct.ThrowIfCancellationRequested();
             if (!Guid.TryParse(pid, out _)) { run.SkippedNoId++; continue; }
-            try
-            {
-                var rows = await sys.GetProjectEmployeesAsync(pid, ct);
-                run.Pages++; run.Fetched += rows.Count;
-                var members = new System.Text.Json.Nodes.JsonArray();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var m in rows)
-                {
-                    var eid = SysJson.Str(m, "EmployeeId")?.Trim();
-                    if (string.IsNullOrEmpty(eid) || !seen.Add(eid)) { if (string.IsNullOrEmpty(eid)) run.SkippedNoId++; else run.Duplicates++; continue; }
-                    members.Add(new System.Text.Json.Nodes.JsonObject
-                    {
-                        ["EmployeeId"] = eid, ["EmployeeName"] = SysJson.Str(m, "EmployeeName"), ["EmployeeCode"] = SysJson.Str(m, "Code"),
-                        ["RoleId"] = SysJson.Str(m, "RoleId"), ["RoleName"] = SysJson.Str(m, "RoleName"), ["DepartmentName"] = SysJson.Str(m, "DepartmentName"),
-                        ["StartTime"] = SysJson.Str(m, "StartTime"), ["EndTime"] = SysJson.Str(m, "EndTime"),
-                        ["Status"] = SysJson.Prop(m, "Status") is { ValueKind: JsonValueKind.True or JsonValueKind.False } st ? st.GetBoolean() : null,
-                    });
-                }
-                var payload = new System.Text.Json.Nodes.JsonObject { ["ProjectId"] = pid, ["Members"] = members }.ToJsonString();
-                await UpsertAsync(run, SysDatasets.ProjectEmployee, [(pid, pid, payload)], ct);
-            }
+            try { await ReadProjectEmployeesAsync(run, pid, ct); }
             catch (SysIntegrationException e) when (e.Code is not (SysIntegrationException.NotConfigured or SysIntegrationException.AuthFailed or SysIntegrationException.Disabled))
             { failed++; firstCode ??= e.Code; }
         }
@@ -292,13 +274,7 @@ public sealed class SysSyncService(
         foreach (var pid in projectIds)
         {
             ct.ThrowIfCancellationRequested();
-            try
-            {
-                var plan = await sys.GetPlanItemsByProjectAsync(pid, ct);
-                run.Pages++; run.Fetched += plan.Count;
-                var payload = "[" + string.Join(",", plan.Select(SysJson.Compact)) + "]";
-                await UpsertAsync(run, SysDatasets.ProjectPlan, [(pid, pid, payload)], ct);
-            }
+            try { await ReadPlanAsync(run, pid, ct); }
             catch (SysIntegrationException e) when (e.Code is not (SysIntegrationException.NotConfigured or SysIntegrationException.AuthFailed or SysIntegrationException.Disabled))
             {
                 failed++; firstCode ??= e.Code;   // isolate per-project failures
@@ -310,6 +286,49 @@ public sealed class SysSyncService(
             run.Status = SyncStatuses.Partial; run.ErrorCode = "PartialFailures";
             run.ErrorMessage = $"{failed} of {projectIds.Count} project plan requests failed (first error: {firstCode}).";
         }
+    }
+
+    private async Task ReadPlanAsync(SyncRun run, string pid, CancellationToken ct)
+    {
+        var plan = await sys.GetPlanItemsByProjectAsync(pid, ct);
+        run.Pages++; run.Fetched += plan.Count;
+        var payload = "[" + string.Join(",", plan.Select(SysJson.Compact)) + "]";
+        await UpsertAsync(run, SysDatasets.ProjectPlan, [(pid, pid, payload)], ct);
+    }
+
+    private async Task ReadProjectEmployeesAsync(SyncRun run, string pid, CancellationToken ct)
+    {
+            var rows = await sys.GetProjectEmployeesAsync(pid, ct);
+            run.Pages++; run.Fetched += rows.Count;
+            var members = new System.Text.Json.Nodes.JsonArray();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in rows)
+            {
+                var eid = SysJson.Str(m, "EmployeeId")?.Trim();
+                if (string.IsNullOrEmpty(eid) || !seen.Add(eid)) { if (string.IsNullOrEmpty(eid)) run.SkippedNoId++; else run.Duplicates++; continue; }
+                members.Add(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["EmployeeId"] = eid, ["EmployeeName"] = SysJson.Str(m, "EmployeeName"), ["EmployeeCode"] = SysJson.Str(m, "Code"),
+                    ["RoleId"] = SysJson.Str(m, "RoleId"), ["RoleName"] = SysJson.Str(m, "RoleName"), ["DepartmentName"] = SysJson.Str(m, "DepartmentName"),
+                    ["StartTime"] = SysJson.Str(m, "StartTime"), ["EndTime"] = SysJson.Str(m, "EndTime"),
+                    ["Status"] = SysJson.Prop(m, "Status") is { ValueKind: JsonValueKind.True or JsonValueKind.False } st ? st.GetBoolean() : null,
+                });
+            }
+            var payload = new System.Text.Json.Nodes.JsonObject { ["ProjectId"] = pid, ["Members"] = members }.ToJsonString();
+            await UpsertAsync(run, SysDatasets.ProjectEmployee, [(pid, pid, payload)], ct);
+    }
+
+    /// <summary>
+    /// Re-reads one project's plan and people (opening its page). No sync_run row: a single project must not count as a
+    /// run of the whole dataset for the daily schedule. Failures are thrown to the caller, which shows them.
+    /// </summary>
+    public async Task<int> SyncProjectAsync(string projectId, CancellationToken ct)
+    {
+        var run = new SyncRun { Dataset = SysDatasets.ProjectPlan, Trigger = "page", Status = SyncStatuses.Running, StartedAt = clock.UtcNow.UtcDateTime };
+        await ReadPlanAsync(run, projectId, ct);
+        await ReadProjectEmployeesAsync(run, projectId, ct);
+        await db.SaveChangesAsync(ct);
+        return run.Inserted + run.Updated;
     }
 
     private async Task UpsertAsync(SyncRun run, string dataset, IReadOnlyList<(string Id, string? Parent, string Payload)> items, CancellationToken ct)

@@ -46,6 +46,8 @@ public static class SysEndpoints
             return Results.Ok(results);
         });
 
+        SysAccountEndpoints.Map(api, reads);
+
         var sys = reads.MapGroup("/sys");
         sys.MapGet("/projects", async (ISysDataQueries queries, [FromQuery(Name = "q")] string? search, int? page, int? pageSize, string? sort, string? dir, string? status, string? state, CancellationToken ct) =>
             Results.Ok(await queries.ListProjectsAsync(search, page ?? 1, pageSize ?? 25, sort, dir, status, state, ct)));
@@ -86,7 +88,7 @@ public static class SysEndpoints
         catch (Exception e) { log.LogError("Audit write failed: {Type}", e.GetType().Name); }   // never breaks the request, never logs secrets
     }
 
-    private static IResult? Admin(HttpContext ctx, IConfiguration c, out string code)
+    internal static IResult? Admin(HttpContext ctx, IConfiguration c, out string code)
     {
         code = "403";
         var expected = c["Admin:ApiKey"];

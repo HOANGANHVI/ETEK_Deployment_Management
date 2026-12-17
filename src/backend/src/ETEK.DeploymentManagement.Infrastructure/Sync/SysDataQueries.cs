@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace ETEK.DeploymentManagement.Infrastructure.Sync;
 
-public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptions> options, IClock clock) : ISysDataQueries
+public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptions> options, IClock clock, ISysCredentialSource? credentials = null) : ISysDataQueries
 {
     public const int MaxPageSize = 200;
 
@@ -25,7 +25,8 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
                 .OrderByDescending(r => r.StartedAt).Select(r => r.FinishedAt).FirstOrDefaultAsync(ct);
             datasets.Add(new SyncDatasetStatus(ds, counts.FirstOrDefault(c => c.Key == ds)?.N ?? 0, lastOk, last is null ? null : SysSyncService.ToResult(last)));
         }
-        var missing = o.MissingSettings();
+        var account = credentials is null ? null : await credentials.GetAsync(ct);
+        var missing = account is null ? o.MissingSettings() : o.MissingSettings(account.Username, account.Password);
         return new SourceStatus("SYS", o.Enabled, missing.Count == 0, missing, datasets);
     }
 

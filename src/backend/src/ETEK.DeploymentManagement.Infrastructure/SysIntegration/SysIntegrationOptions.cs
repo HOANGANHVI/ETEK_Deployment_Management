@@ -31,12 +31,15 @@ public sealed class SysIntegrationOptions
     public int RetryBaseDelayMs { get; set; } = 500;
 
     /// <summary>Names of required settings that are empty. Never returns values.</summary>
-    public IReadOnlyList<string> MissingSettings()
+    public IReadOnlyList<string> MissingSettings() => MissingSettings(Username, Password);
+
+    /// <summary>Same check with the sign-in actually in effect (it may have been saved from the app).</summary>
+    public IReadOnlyList<string> MissingSettings(string username, string password)
     {
         var m = new List<string>();
         void Need(string v, string n) { if (string.IsNullOrWhiteSpace(v)) m.Add($"{SectionName}__{n}"); }
-        Need(BaseUrl, nameof(BaseUrl)); Need(ClientId, nameof(ClientId)); Need(Username, nameof(Username));
-        Need(Password, nameof(Password));   // ClientSecret is optional: omitted from /token when empty
+        Need(BaseUrl, nameof(BaseUrl)); Need(ClientId, nameof(ClientId)); Need(username, nameof(Username));
+        Need(password, nameof(Password));   // ClientSecret is optional: omitted from /token when empty
         Need(DepartmentId, nameof(DepartmentId)); Need(SbuId, nameof(SbuId));
         return m;
     }

@@ -118,7 +118,7 @@ public class ApiTests : IDisposable
     }
 
     [Fact]
-    public async Task There_is_no_write_route_other_than_the_guarded_local_sync_trigger()
+    public async Task The_only_write_routes_are_local_ones_none_of_which_changes_SYS_data()
     {
         using var f = Factory(anonymousRead: true);
         var routes = f.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>().SelectMany(d => d.Endpoints)
@@ -126,8 +126,8 @@ public class ApiTests : IDisposable
             .Select(e => (Path: e.RoutePattern.RawText ?? "", Methods: e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? []))
             .Where(r => r.Path.StartsWith("/api")).ToList();
         var writes = routes.Where(r => r.Methods.Any(m => m != "GET")).ToList();
-        Assert.Single(writes);
-        Assert.Equal("/api/sync/run", writes[0].Path);
+        // manual sync and the SYS sign-in need the admin key; page refresh only reads SYS into the local mirror
+        Assert.Equal(["/api/sync/run", "/api/sys-account", "/api/sys/refresh"], writes.Select(w => w.Path.TrimEnd('/')).OrderBy(p => p, StringComparer.Ordinal));
     }
 
     // ---------- reads ----------

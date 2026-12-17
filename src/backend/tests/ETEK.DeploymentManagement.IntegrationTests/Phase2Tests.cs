@@ -31,7 +31,7 @@ public class SchedulerTests
     [Fact]
     public void Never_run_datasets_are_due_in_dependency_order()
     {
-        var due = SyncScheduler.Due(Now, new Dictionary<string, DateTime?>(), new SyncScheduleOptions());
+        var due = SyncScheduler.Due(Now, new Dictionary<string, DateTime?>(), new SyncScheduleOptions { DailyAt = "" });
         Assert.Equal(["project", "solution", "customer_requirement", "employee", "employee_group", "project_employee", "project_plan"], due);
     }
 
@@ -39,13 +39,13 @@ public class SchedulerTests
     public void Default_interval_is_30_minutes()
     {
         var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-29), ["solution"] = Now.AddMinutes(-30), ["customer_requirement"] = Now.AddMinutes(-5), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddHours(-3) };
-        Assert.Equal(["solution", "project_plan"], SyncScheduler.Due(Now, last, new SyncScheduleOptions()));
+        Assert.Equal(["solution", "project_plan"], SyncScheduler.Due(Now, last, new SyncScheduleOptions { DailyAt = "" }));
     }
 
     [Fact]
     public void Each_dataset_can_have_its_own_interval()
     {
-        var o = new SyncScheduleOptions { DatasetIntervalMinutes = { ["customer_requirement"] = 240, ["project"] = 5 } };
+        var o = new SyncScheduleOptions { DailyAt = "", DatasetIntervalMinutes = { ["customer_requirement"] = 240, ["project"] = 5 } };
         var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-6), ["solution"] = Now.AddMinutes(-6), ["customer_requirement"] = Now.AddMinutes(-100), ["employee"] = Now.AddMinutes(-6), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-6) };
         Assert.Equal(["project"], SyncScheduler.Due(Now, last, o));
     }
@@ -55,13 +55,13 @@ public class SchedulerTests
     {
         // lastStarted is the START of the latest attempt regardless of outcome.
         var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-1), ["solution"] = Now.AddMinutes(-1), ["customer_requirement"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-1) };
-        Assert.Empty(SyncScheduler.Due(Now, last, new SyncScheduleOptions()));
+        Assert.Empty(SyncScheduler.Due(Now, last, new SyncScheduleOptions { DailyAt = "" }));
     }
 
     [Fact]
     public void Employee_groups_default_to_a_6_hour_interval_because_each_group_costs_one_read()
     {
-        var o = new SyncScheduleOptions();
+        var o = new SyncScheduleOptions { DailyAt = "" };
         Assert.Equal(TimeSpan.FromHours(6), o.IntervalFor("employee_group"));
         var last = new Dictionary<string, DateTime?> { ["employee_group"] = Now.AddHours(-5) };
         Assert.DoesNotContain("employee_group", SyncScheduler.Due(Now, last, o));
@@ -72,7 +72,7 @@ public class SchedulerTests
     [Fact]
     public void Project_employees_default_to_a_2_hour_interval_because_each_project_costs_one_read()
     {
-        var o = new SyncScheduleOptions();
+        var o = new SyncScheduleOptions { DailyAt = "" };
         Assert.Equal(TimeSpan.FromHours(2), o.IntervalFor("project_employee"));
         var last = new Dictionary<string, DateTime?> { ["project_employee"] = Now.AddMinutes(-119) };
         Assert.DoesNotContain("project_employee", SyncScheduler.Due(Now, last, o));
@@ -100,7 +100,7 @@ public class SyncGuardTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SysSyncService Svc(ISysReadClient c) =>
-        new(_db.NewContext(), c, _clock, Options.Create(Fake.Options()), NullLogger<SysSyncService>.Instance, Options.Create(new SyncScheduleOptions()));
+        new(_db.NewContext(), c, _clock, Options.Create(Fake.Options()), NullLogger<SysSyncService>.Instance, Options.Create(new SyncScheduleOptions { DailyAt = "" }));
 
     [Fact]
     public async Task A_fresh_Running_row_from_another_instance_blocks_a_new_run_without_calling_SYS()

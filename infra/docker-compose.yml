@@ -21,6 +21,7 @@ services:
     build:
       context: ../src/backend
       dockerfile: src/ETEK.DeploymentManagement.Api/Dockerfile
+    restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:8080
@@ -53,8 +54,10 @@ services:
     build:
       context: ../src/backend
       dockerfile: src/ETEK.DeploymentManagement.Worker/Dockerfile
+    restart: unless-stopped
     environment:
       DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Admin__ApiKey: ${Admin__ApiKey:-}   # also decrypts the SYS account saved from the app
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       SysIntegration__BaseUrl: ${SysIntegration__BaseUrl:-}
       SysIntegration__Enabled: ${SysIntegration__Enabled:-false}
@@ -74,6 +77,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_DATA_SOURCE: ${VITE_DATA_SOURCE:-sys}
+    restart: unless-stopped
     ports:
       - "${WEB_PORT:-5173}:80"
     depends_on:

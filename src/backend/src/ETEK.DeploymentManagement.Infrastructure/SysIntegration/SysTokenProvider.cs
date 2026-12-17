@@ -11,7 +11,7 @@ namespace ETEK.DeploymentManagement.Infrastructure.SysIntegration;
 /// and fails visibly if access_token is absent. PROVISIONAL until a sanitized live response is inspected.
 /// Never logs or surfaces the token, password, client secret or response body.
 /// </summary>
-public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOptions> options, IClock clock)
+public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOptions> options, IClock clock, ISysCredentialSource? source = null)
 {
     private static readonly TimeSpan FallbackLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan SafetyMargin = TimeSpan.FromSeconds(60);
@@ -21,24 +21,29 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
     // Set after SYS rejects a sign-in. SYS locks the account after 5 failed attempts, so this process never retries
     // the same credentials: configuration is read once at start-up, a restart is the way to try again.
     private string? _rejected;
+    private string? _version;
+    private readonly ISysCredentialSource _source = source ?? new OptionsCredentialSource(options);
 
     public async Task<string> GetTokenAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
+            var cred = await _source.GetAsync(ct);
+            if (cred.Version != _version) { _token = null; _rejected = null; _version = cred.Version; }   // saved again
             if (_token is not null && clock.UtcNow < _expiresAt - SafetyMargin) return _token;
+            _rejected ??= cred.Rejected;
             if (_rejected is not null)
                 throw new SysIntegrationException(SysIntegrationException.AuthFailed,
                     _rejected + " Sign-in is paused to avoid locking the account; fix the cause and restart the backend.");
             var o = options.Value;
-            var missing = o.MissingSettings();
+            var missing = o.MissingSettings(cred.Username, cred.Password);
             if (missing.Count > 0)
                 throw new SysIntegrationException(SysIntegrationException.NotConfigured, "SYS integration is not configured: " + string.Join(", ", missing));
 
             using var req = new HttpRequestMessage(HttpMethod.Post, "/token")
             {
-                Content = new FormUrlEncodedContent(Form(o))
+                Content = new FormUrlEncodedContent(Form(o, cred))
             };
             HttpResponseMessage resp;
             try { resp = await http.SendAsync(req, ct); }
@@ -52,7 +57,7 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
                     var reason = await OAuthErrorCode(resp, ct);
                     var message = $"SYS token request failed with HTTP {(int)resp.StatusCode}" + (reason is null ? "." : $" ({reason}){Hint(reason)}.");
                     // 4xx = SYS refused the sign-in. 408/429/5xx say nothing about the credentials and may be tried later.
-                    if ((int)resp.StatusCode is >= 400 and < 500 and not (408 or 429)) _rejected = message;
+                    if ((int)resp.StatusCode is >= 400 and < 500 and not (408 or 429)) { _rejected = message; await _source.RejectedAsync(cred.Version, message, CancellationToken.None); }
                     throw new SysIntegrationException(SysIntegrationException.AuthFailed, message);
                 }
                 try
@@ -104,11 +109,11 @@ public sealed class SysTokenProvider(HttpClient http, IOptions<SysIntegrationOpt
     };
 
     // client_secret is sent only when configured (the SYS web client may not use one).
-    private static Dictionary<string, string> Form(SysIntegrationOptions o)
+    private static Dictionary<string, string> Form(SysIntegrationOptions o, SysCredentials c)
     {
         var f = new Dictionary<string, string>
         {
-            ["grant_type"] = "password", ["username"] = o.Username, ["password"] = o.Password, ["client_id"] = o.ClientId,
+            ["grant_type"] = "password", ["username"] = c.Username, ["password"] = c.Password, ["client_id"] = o.ClientId,
         };
         if (!string.IsNullOrEmpty(o.ClientSecret)) f["client_secret"] = o.ClientSecret;
         return f;
