@@ -59,7 +59,12 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                 new("DA có việc trễ", overdue.Count.ToString(Vi), "red"),
                 new("Số ngày trễ max", (maxLate.Count == 0 ? 0 : maxLate.Values.Max()).ToString(Vi), "red"),
             ],
-            [new("Giá trị bán theo phòng kinh doanh (tỷ VNĐ)", ["Giá trị bán"],
+            [Donut("Tình trạng dự án theo kế hoạch",
+                ("Hoàn thành kế hoạch", projects.Count(p => p.Plan.State == ProvisionalStatusRules.Completed)),
+                ("Đang thực hiện", projects.Count(p => p.Plan.State == "InProgress")),
+                ("Có việc trễ", overdue.Count),
+                ("Khác / chưa có kế hoạch", projects.Count(p => p.Plan.State is not (ProvisionalStatusRules.Completed or "InProgress" or "HasOverdue")))),
+             new("Giá trị bán theo phòng kinh doanh (tỷ VNĐ)", ["Giá trị bán"],
                 sales.GroupBy(s => s.Dept).Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(s => s.Value) / 1e9, 1)])).Where(r => r.Values[0] > 0).OrderByDescending(r => r.Values[0]).ToList())],
             [new("DỰ ÁN CHẬM TIẾN ĐỘ", ["STT", "MÃ DA", "TÊN DA", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
                 overdue.Select((p, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), p.Code ?? "", p.Name ?? "", p.QldaName ?? "", maxLate.GetValueOrDefault(p.Id).ToString(Vi), "", ""]).ToList())]);
@@ -89,10 +94,13 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                 new("Tạm dừng / hủy (chưa xong)", Count(3), "gray"),
                 new("Tỉ lệ hoàn thành", Percent(all.Count(s => Group(s) == 0), all.Count), "green"),
             ],
-            [new("Số lượng GP theo phòng kinh doanh", ["Hoàn thành", "Đang triển khai", "Trễ", "Tạm dừng/hủy"],
+            [Donut("Tỉ lệ giải pháp theo tình trạng",
+                ("Hoàn thành", all.Count(s => Group(s) == 0)), ("Đang triển khai", all.Count(s => Group(s) == 1)),
+                ("Trễ", all.Count(s => Group(s) == 2)), ("Tạm dừng/hủy", all.Count(s => Group(s) == 3))),
+             new("Số lượng GP theo phòng kinh doanh", ["Hoàn thành", "Đang triển khai", "Trễ", "Tạm dừng/hủy"],
                 all.GroupBy(s => sales.GetValueOrDefault(s.Id) ?? NoSales)
                     .Select(g => new ReportBarRow(g.Key, Enumerable.Range(0, 4).Select(i => (double)g.Count(s => Group(s) == i)).ToList()))
-                    .OrderByDescending(r => r.Values.Sum()).ToList())],
+                    .OrderByDescending(r => r.Values.Sum()).ToList(), "stacked")],
             [new("GIẢI PHÁP CHẬM TIẾN ĐỘ", ["STT", "MÃ GP", "TÊN GP", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
                 late.Select((s, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), s.Code ?? "", s.Name ?? "", s.ReceiverName ?? "", (today.DayNumber - Due(s)!.Value.DayNumber).ToString(Vi), "", ""]).ToList())]);
     }
@@ -101,24 +109,36 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
     {
         static bool HasSolution(JsonElement e) => e.TryGetProperty("ListSolution", out var l) && l.ValueKind == JsonValueKind.Array && l.GetArrayLength() > 0;
         static bool Chosen(JsonElement e) => HasSolution(e) && e.GetProperty("ListSolution").EnumerateArray().Any(s => s.TryGetProperty("IsChosen", out var c) && c.ValueKind == JsonValueKind.True);
-        int total = reqs.Count, has = reqs.Count(HasSolution), chosen = reqs.Count(Chosen);
+        static bool Quoted(JsonElement e) => e.TryGetProperty("ListQuotation", out var l) && l.ValueKind == JsonValueKind.Array && l.GetArrayLength() > 0;
+        // IsChotBG is a number in SYS; only 1 is counted (the meaning of other values is not confirmed)
+        static bool QuoteClosed(JsonElement e) => Quoted(e) && e.GetProperty("ListQuotation").EnumerateArray().Any(q => Num(q, "IsChotBG") == 1);
+        int total = reqs.Count, has = reqs.Count(HasSolution), chosen = reqs.Count(Chosen), quoted = reqs.Count(Quoted), closed = reqs.Count(QuoteClosed);
+        (string Label, int N)[] steps = [("Tổng số YCKH", total), ("Đã có GP", has), ("Đã chốt GP", chosen), ("Đã có BG", quoted), ("Đã chốt BG", closed)];
+        var funnel = steps.Select((s, i) => new ReportBarRow(s.Label, [s.N, i == 0 ? 100 : steps[i - 1].N == 0 ? 0 : Math.Round(100.0 * s.N / steps[i - 1].N)])).ToList();
         var bySales = reqs.GroupBy(e => Str(e, "DepartmentRequestName") ?? NoSales)
-            .Select(g => (Dept: g.Key, Total: g.Count(), Has: g.Count(HasSolution), Chosen: g.Count(Chosen))).OrderByDescending(x => x.Total).ToList();
+            .Select(g => (Dept: g.Key, Total: g.Count(), Has: g.Count(HasSolution), Chosen: g.Count(Chosen), Quoted: g.Count(Quoted), Closed: g.Count(QuoteClosed))).OrderByDescending(x => x.Total).ToList();
         return new ReportSection($"YÊU CẦU KHÁCH HÀNG {year}",
             [
                 new("Tổng số YCKH", total.ToString(Vi)),
                 new("Đã có GP", has.ToString(Vi), "green"),
                 new("Đã chốt GP", chosen.ToString(Vi), "amber"),
+                new("Đã có BG", quoted.ToString(Vi)),
+                new("Đã chốt BG", closed.ToString(Vi), "green"),
                 new("Chưa có GP", (total - has).ToString(Vi), "red"),
                 new("Tỉ lệ có GP", Percent(has, total), "green"),
             ],
             [
-                new("Phễu chuyển đổi YCKH", ["Số lượng"], [new("Tổng số YCKH", [total]), new("Đã có GP", [has]), new("Đã chốt GP", [chosen])]),
-                new("YCKH theo phòng kinh doanh", ["YCKH", "Đã có GP", "Đã chốt GP"], bySales.Select(x => new ReportBarRow(x.Dept, [x.Total, x.Has, x.Chosen])).ToList()),
+                new("Phễu chuyển đổi YCKH", ["Số lượng", "% so với bước trước"], funnel, "funnel"),
+                Donut("Tỉ lệ chuyển đổi YCKH → chốt BG", ("Đã chốt BG", closed), ("Chưa chốt BG", total - closed)),
+                new("YCKH theo phòng kinh doanh", ["YCKH", "Đã có GP", "Đã chốt GP", "Đã có BG", "Đã chốt BG"], bySales.Select(x => new ReportBarRow(x.Dept, [x.Total, x.Has, x.Chosen, x.Quoted, x.Closed])).ToList()),
             ],
-            [new("TỈ LỆ CHUYỂN ĐỔI THEO PHÒNG KINH DOANH", ["PHÒNG KINH DOANH", "YCKH", "ĐÃ CÓ GP", "ĐÃ CHỐT GP", "TỈ LỆ CÓ GP"],
-                bySales.Select(x => (IReadOnlyList<string>)[x.Dept, x.Total.ToString(Vi), x.Has.ToString(Vi), x.Chosen.ToString(Vi), Percent(x.Has, x.Total)]).ToList())]);
+            [new("TỈ LỆ CHUYỂN ĐỔI THEO PHÒNG KINH DOANH", ["PHÒNG KINH DOANH", "YCKH", "ĐÃ CÓ GP", "ĐÃ CHỐT GP", "ĐÃ CÓ BG", "ĐÃ CHỐT BG", "TỈ LỆ CÓ GP"],
+                bySales.Select(x => (IReadOnlyList<string>)[x.Dept, x.Total.ToString(Vi), x.Has.ToString(Vi), x.Chosen.ToString(Vi), x.Quoted.ToString(Vi), x.Closed.ToString(Vi), Percent(x.Has, x.Total)]).ToList())]);
     }
+
+    /// <summary>A round chart: one row per slice; the page shows the first slice's share in the middle.</summary>
+    private static ReportBars Donut(string title, params (string Label, int N)[] slices) =>
+        new(title, ["Số lượng"], slices.Select(s => new ReportBarRow(s.Label, [s.N])).ToList(), "donut");
 
     private static string Percent(int part, int total) => total == 0 ? "—" : Math.Round(100.0 * part / total).ToString(Vi) + "%";
     private static string Money(double v) => Math.Round(v).ToString("N0", Vi) + " VNĐ";

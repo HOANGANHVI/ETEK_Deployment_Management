@@ -186,3 +186,4 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 - Chưa kiểm thử: thao tác dán vào Word/Outlook.
 - Giới hạn: SYS chưa có doanh thu ghi nhận, chỉ tiêu năm, tiến độ theo giai đoạn, báo giá, đào tạo, danh mục ứng dụng; cột Nguyên nhân/Hành động để trống; Excel chỉ có bảng, không có biểu đồ; số YCKH thiếu do API tìm kiếm yêu cầu không trả đủ.
 - Cách đếm (PROPOSED, chờ PO xác nhận): xem D-022 trong `documentation/docs/03_DECISION_LOG.md`.
+\n- Bổ sung: phễu YCKH 5 bước (có BG = `ListQuotation` khác rỗng; chốt BG = `IsChotBG` = 1; PROPOSED). Bước "Dự án" chưa làm vì dữ liệu đồng bộ không nối được yêu cầu 2026 sang dự án.\n- Ô doanh thu: PO chốt 2026-12-17 dùng tổng tiền thực thu trong năm; chờ API "Tiến độ thu tiền" của SYS.\n

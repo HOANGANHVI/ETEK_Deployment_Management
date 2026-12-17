@@ -27,7 +27,7 @@ public sealed class OnePageReportTests : IDisposable
                 R("solution", "s1", """{"Id":"s1","Code":"X.GP.2026.0001","Name":"=1+1 <done>","Status":6,"PlanDueDate":"2026-01-10T00:00:00","ActualDueDate":"2026-01-09T00:00:00"}"""),
                 R("solution", "s2", """{"Id":"s2","Code":"X.GP.2026.0002","Name":"Late","Status":1,"PlanDueDate":"2026-01-10T00:00:00"}"""),
                 R("solution", "s3", """{"Id":"s3","Code":"X.GP.2025.0003","Name":"Other year","Status":1,"PlanDueDate":"2025-01-10T00:00:00"}"""),
-                R("customer_requirement", "r1", """{"Id":"r1","CreateDate":"2026-02-01T00:00:00","DepartmentReceive":"d1","DepartmentReceiveName":"PHÒNG TRIỂN KHAI DỰ ÁN A","DepartmentRequestName":"KD 1","ListSolution":[{"IsChosen":true}]}"""),
+                R("customer_requirement", "r1", """{"Id":"r1","CreateDate":"2026-02-01T00:00:00","DepartmentReceive":"d1","DepartmentReceiveName":"PHÒNG TRIỂN KHAI DỰ ÁN A","DepartmentRequestName":"KD 1","ListSolution":[{"IsChosen":true}],"ListQuotation":[{"IsChotBG":0},{"IsChotBG":1}]}"""),
                 R("customer_requirement", "r2", """{"Id":"r2","CreateDate":"2026-02-01T00:00:00","DepartmentReceive":"d2","DepartmentReceiveName":"PHÒNG KHÁC","DepartmentRequestName":"KD 1","ListSolution":[]}"""),
                 R("project", "p1", """{"Id":"p1","Code":"P-1","Name":"One","SaleNoVAT":2000000000,"PhongKinhDoanName":"KD 1"}"""));
             c.SaveChanges();
@@ -53,6 +53,11 @@ public sealed class OnePageReportTests : IDisposable
         Assert.Equal("SYS chưa có", Kpi(s[0], "Doanh thu ghi nhận"));
         Assert.Equal(("2", "1", "1"), (Kpi(s[1], "Tổng số GP"), Kpi(s[1], "Hoàn thành"), Kpi(s[1], "Trễ")));   // status 6 with an actual date is done
         Assert.Equal(("1", "1"), (Kpi(s[2], "Tổng số YCKH"), Kpi(s[2], "Đã chốt GP")));   // only the deployment unit by default
+        Assert.Equal(("1", "1"), (Kpi(s[2], "Đã có BG"), Kpi(s[2], "Đã chốt BG")));
+        var funnel = s[2].GetProperty("charts")[0];
+        Assert.Equal("funnel", funnel.GetProperty("kind").GetString());
+        Assert.All(Enumerable.Range(0, 3), i => Assert.Contains(s[i].GetProperty("charts").EnumerateArray(), x => x.GetProperty("kind").GetString() == "donut"));
+        Assert.Equal(5, funnel.GetProperty("rows").GetArrayLength());
         var both = await c.GetFromJsonAsync<JsonElement>("/api/sys/report/one-page?year=2026&receive=d1&receive=d2");
         Assert.Equal("2", Kpi(both.GetProperty("sections")[2], "Tổng số YCKH"));
     }

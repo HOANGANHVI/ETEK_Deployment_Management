@@ -99,7 +99,7 @@ export interface AssigneeSummary { accounts: number; assignments: number; accoun
 export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
 export interface RefreshResult { changed: boolean; error: string | null }
 
-export interface ReportBars { title: string; series: string[]; rows: { label: string; values: number[] }[] }
+export interface ReportBars { title: string; series: string[]; rows: { label: string; values: number[] }[]; kind?: "column" | "stacked" | "funnel" | "donut" }
 export interface ReportTable { title: string; columns: string[]; rows: string[][] }
 export interface ReportSection { title: string; kpis: { label: string; value: string; tone: string }[]; charts: ReportBars[]; tables: ReportTable[] }
 export interface OnePageReport { title: string; year: number; week: number; today: string; departments: { id: string; name: string; requirements: number; selected: boolean }[]; sections: ReportSection[] }
