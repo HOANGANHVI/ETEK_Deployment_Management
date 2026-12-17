@@ -134,19 +134,19 @@ export function EmployeeTimelineChart({ timeline }: { timeline: EmployeeTimeline
   });
   if (rows.length === 0) return <>{kpis}<Card title="Lịch công việc của nhân sự"><EmptyState title="Chưa có mục nào có đủ ngày bắt đầu và ngày kết thúc" /></Card></>;
   const min = Math.min(...rows.map((r) => r.a)), max = Math.max(...rows.map((r) => r.b));
-  const data = rows.map((r, i) => ({ ...r, label: (r.code ?? r.id) + "\u200b".repeat(i), offset: r.a - min, span: Math.max(1, r.b - r.a) }));
+  const data = rows.map((r, i) => ({ ...r, label: (r.code ?? r.id) + (r.requirementCode ? " · " + r.requirementCode : "") + "\u200b".repeat(i), offset: r.a - min, span: Math.max(1, r.b - r.a) }));
   const today = dayOf(t.today)! - min;
   return (
     <>
       {kpis}
-      <ChartContainer title="Lịch công việc của nhân sự" subtitle={"Dự án, giải pháp và yêu cầu trên cùng một trục thời gian · đường đứt nét = hôm nay · bấm một thanh để mở"} height={Math.max(220, rows.length * 24 + 80)}>
+      <ChartContainer title="Lịch công việc của nhân sự" subtitle={"Dự án, giải pháp (gộp cả yêu cầu tương ứng) và yêu cầu chưa có giải pháp · đường đứt nét = hôm nay · bấm một thanh để mở"} height={Math.max(220, rows.length * 24 + 80)}>
         <BarChart data={data} layout="vertical" margin={{ top: 8, right: 16, left: 8, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" horizontal={false} />
           <XAxis type="number" domain={[0, Math.max(1, max - min)]} fontSize={11} tickFormatter={(v: number) => fmtDay(min + v)} tickCount={8} />
-          <YAxis type="category" dataKey="label" width={130} fontSize={10} interval={0} />
+          <YAxis type="category" dataKey="label" width={210} fontSize={10} interval={0} />
           <Tooltip content={({ payload }) => {
             const x = payload?.[0]?.payload as (typeof data)[number] | undefined;
-            return x ? <div className="chart-tip"><b>{KIND[x.kind]?.label} {x.code}</b><div>{x.name}</div><div>{sysDate(x.from)} → {sysDate(x.to)}</div><div className="muted">{x.basis}</div>{x.role && <div>{x.role}</div>}</div> : null;
+            return x ? <div className="chart-tip"><b>{KIND[x.kind]?.label} {x.code}</b><div>{x.name}</div>{x.requirementCode && <div>Yêu cầu: {x.requirementCode}</div>}<div>{sysDate(x.from)} → {sysDate(x.to)}</div><div className="muted">{x.basis}</div>{x.role && <div>{x.role}</div>}</div> : null;
           }} />
           <Bar isAnimationActive={false} dataKey="offset" stackId="t" fill="transparent" legendType="none" />
           <Bar isAnimationActive={false} dataKey="span" stackId="t" radius={[3, 3, 3, 3]} cursor="pointer" legendType="none"

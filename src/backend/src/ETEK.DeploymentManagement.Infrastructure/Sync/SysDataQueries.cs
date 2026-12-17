@@ -422,6 +422,9 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
                 else Add("project", l, Date(p?.DateFrom), Date(p?.DateTo), "DateFrom → DateTo (của dự án)", l.State);
             }
         }
+        var reqs = a.Requirements.Count == 0 ? []
+            : (await Load(SysDatasets.CustomerRequirement, ct)).Where(r => a.Requirements.ContainsKey(r.SysId)).Select(ToRequirement).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var covered = new HashSet<string>(StringComparer.Ordinal);   // requirements already drawn as part of a solution bar
         if (a.Solutions.Count > 0)
         {
             var byCode = await ProjectIdByCode(ct);
@@ -429,17 +432,26 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
             foreach (var l in a.Solutions.Values)
             {
                 var s = sols.GetValueOrDefault(l.Id);
-                Add("solution", l, Date(s?.PlanStartDate), Date(s?.PlanDueDate), "PlanStartDate → PlanDueDate", l.State);
+                DateTime? from = Date(s?.PlanStartDate), to = Date(s?.PlanDueDate);
+                // D-021: a solution answering a requirement the same person received is one piece of work: receipt → solution due
+                if (s?.CustomerRequirementId is { } rid && reqs.TryGetValue(rid, out var r) && to is not null)
+                {
+                    var receipt = Date(r.ReceiptDate);
+                    var start = receipt is null || from < receipt ? from : receipt;
+                    if (start is not null && start <= to)
+                    {
+                        covered.Add(rid);
+                        entries.Add(new TimelineEntry("solution", l.Id, l.Code, l.Name, D(start.Value), D(to.Value), "Ngày tiếp nhận yêu cầu → PlanDueDate của giải pháp", l.State, l.Role, r.Code));
+                        continue;
+                    }
+                }
+                Add("solution", l, from, to, "PlanStartDate → PlanDueDate", l.State);
             }
         }
-        if (a.Requirements.Count > 0)
+        foreach (var l in a.Requirements.Values.Where(l => !covered.Contains(l.Id)))
         {
-            var reqs = (await Load(SysDatasets.CustomerRequirement, ct)).Where(r => a.Requirements.ContainsKey(r.SysId)).Select(ToRequirement).ToDictionary(r => r.Id, StringComparer.Ordinal);
-            foreach (var l in a.Requirements.Values)
-            {
-                var r = reqs.GetValueOrDefault(l.Id);
-                Add("requirement", l, Date(r?.ReceiptDate), Date(r?.PlanFinishDate), "ReceiptDate → PlanFinishDate", r?.StatusRaw);
-            }
+            var r = reqs.GetValueOrDefault(l.Id);
+            Add("requirement", l, Date(r?.ReceiptDate), Date(r?.PlanFinishDate), "ReceiptDate → PlanFinishDate", r?.StatusRaw);
         }
         var today = DueStateCalculator.TodayVn(clock.UtcNow).ToDateTime(TimeOnly.MinValue);
         var spans = entries.Select(e => (From: DateTime.Parse(e.From, System.Globalization.CultureInfo.InvariantCulture), To: DateTime.Parse(e.To, System.Globalization.CultureInfo.InvariantCulture))).ToList();

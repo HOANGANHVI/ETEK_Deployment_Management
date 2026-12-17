@@ -57,7 +57,7 @@ export interface EmployeeItem { id: string; name: string | null; nameVariants: s
 export interface EmployeeLink { id: string; code: string | null; name: string | null; state: string | null; role?: string | null }
 export interface RequirementDetail { requirement: RequirementItem; solutions: SolutionItem[] }
 export interface EmployeeGroupRef { id: string; code: string | null; name: string | null }
-export interface TimelineEntry { kind: "project" | "solution" | "requirement"; id: string; code: string | null; name: string | null; from: string; to: string; basis: string; state: string | null; role: string | null }
+export interface TimelineEntry { kind: "project" | "solution" | "requirement"; id: string; code: string | null; name: string | null; from: string; to: string; basis: string; state: string | null; role: string | null; requirementCode?: string | null }
 export interface EmployeeTimeline { today: string; entries: TimelineEntry[]; withoutDates: number; activeToday: number; peakConcurrent: number; peakWeek: string | null }
 export interface EmployeeDetail { employee: EmployeeItem; projects: EmployeeLink[]; solutions: EmployeeLink[]; requirements: EmployeeLink[]; groups?: EmployeeGroupRef[]; timeline?: EmployeeTimeline | null }
 export interface ProjectMember { employeeId: string; name: string | null; code: string | null; inRoster: boolean; role: string; from?: string | null; to?: string | null }

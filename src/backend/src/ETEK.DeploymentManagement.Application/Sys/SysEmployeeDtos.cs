@@ -24,7 +24,7 @@ public sealed record EmployeeDetail(
     IReadOnlyList<EmployeeGroupRef>? Groups = null, EmployeeTimeline? Timeline = null);
 
 /// <summary>One bar on a person's timeline. Kind: project | solution | requirement. From/To = yyyy-MM-dd; Basis names the SYS fields used.</summary>
-public sealed record TimelineEntry(string Kind, string Id, string? Code, string? Name, string From, string To, string Basis, string? State, string? Role);
+public sealed record TimelineEntry(string Kind, string Id, string? Code, string? Name, string From, string To, string Basis, string? State, string? Role, string? RequirementCode = null);
 
 /// <summary>How a person's projects, solutions and requirements overlap in time (descriptive only; no score).
 /// ActiveToday = entries whose span contains today (Asia/Ho_Chi_Minh); PeakConcurrent = most entries overlapping one week (Monday start).

@@ -367,6 +367,28 @@ public class EmployeeTimelineApiTests : IDisposable
     }
 
     [Fact]
+    public async Task A_requirement_and_the_persons_solution_for_it_are_one_bar_from_receipt_to_solution_due()
+    {
+        Seed();
+        var t = new DateTime(2026, 12, 2, 3, 0, 0, DateTimeKind.Utc);
+        using (var c = _db.NewContext())
+        {
+            SysRecord R(string ds, string id, string json) => new() { Dataset = ds, SysId = id, PayloadJson = json, PayloadHash = ds + id, FirstSeenAt = t, LastSeenAt = t, LastChangedAt = t };
+            const string dates = "\"ReceiverId\":\"e-5\",\"RecieverName\":\"Thành\"";
+            c.SysRecords.AddRange(
+                R("customer_requirement", "r1", "{\"Id\":\"r1\",\"Code\":\"YC-1\",\"ReceiptDate\":\"2026-10-20T00:00:00\",\"PlanFinishDate\":\"2026-11-25T00:00:00\"," + dates.Replace("Receiver", "Reciever").Replace("RecieverId", "Reciever") + "}"),
+                R("solution", "s2", "{\"Id\":\"s2\",\"Code\":\"GP-2\",\"CustomerRequirementId\":\"r1\",\"PlanStartDate\":\"2026-11-01T00:00:00\",\"PlanDueDate\":\"2026-11-10T00:00:00\"," + dates + "}"));
+            c.SaveChanges();
+        }
+        using var f = Factory();
+        var d = await f.CreateClient().GetFromJsonAsync<JsonElement>("/api/sys/employees/e-5");
+        var rows = d.GetProperty("timeline").GetProperty("entries").EnumerateArray().ToDictionary(x => x.GetProperty("code").GetString()!, x => x);
+        Assert.False(rows.ContainsKey("YC-1"));
+        Assert.Equal(("2026-10-20", "2026-11-10", "YC-1"), (rows["GP-2"].GetProperty("from").GetString(), rows["GP-2"].GetProperty("to").GetString(), rows["GP-2"].GetProperty("requirementCode").GetString()));
+        Assert.Single(d.GetProperty("requirements").EnumerateArray());   // the lists below the chart keep both
+    }
+
+    [Fact]
     public async Task ManageId_is_named_with_NguoiPhuTrachQLDA_not_TenNguoiPhutrach()
     {
         Seed(); using var f = Factory(); var c = f.CreateClient();
