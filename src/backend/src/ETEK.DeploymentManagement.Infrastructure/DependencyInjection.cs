@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<SysSyncService>();
         services.AddScoped<ISysSyncService>(sp => sp.GetRequiredService<SysSyncService>());
         services.AddScoped<PageRefreshService>();
+        services.AddScoped<OnePageReportBuilder>();
         services.AddOptions<WorkloadOptions>().Bind(configuration.GetSection(WorkloadOptions.SectionName));
         services.AddScoped<ISysDataQueries, SysDataQueries>();
         services.AddScoped<IWorkloadQueries, WorkloadQueries>();

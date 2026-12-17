@@ -99,6 +99,18 @@ export interface AssigneeSummary { accounts: number; assignments: number; accoun
 export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
 export interface RefreshResult { changed: boolean; error: string | null }
 
+export interface ReportBars { title: string; series: string[]; rows: { label: string; values: number[] }[] }
+export interface ReportTable { title: string; columns: string[]; rows: string[][] }
+export interface ReportSection { title: string; kpis: { label: string; value: string; tone: string }[]; charts: ReportBars[]; tables: ReportTable[] }
+export interface OnePageReport { title: string; year: number; week: number; today: string; departments: { id: string; name: string; requirements: number; selected: boolean }[]; sections: ReportSection[] }
+
+const reportQuery = (year?: number, receive?: string[]) => {
+  const q = new URLSearchParams();
+  if (year) q.set("year", String(year));
+  for (const id of receive ?? []) q.append("receive", id);
+  return q.size ? `?${q}` : "";
+};
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -134,6 +146,8 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
 }
 
 export const sysApi = {
+  onePage: (year?: number, receive?: string[]) => get<OnePageReport>("/api/sys/report/one-page" + reportQuery(year, receive)),
+  onePageExcelUrl: (year?: number, receive?: string[]) => "/api/sys/report/one-page.xlsx" + reportQuery(year, receive),
   refresh: (page: string, id?: string) => send<RefreshResult>("POST", `/api/sys/refresh?page=${page}${id ? `&id=${encodeURIComponent(id)}` : ""}`),
   account: () => get<SysAccount>("/api/sys-account"),
   saveAccount: (username: string, password: string) => send<{ ok: boolean; error: string | null }>("PUT", "/api/sys-account", { username, password }),

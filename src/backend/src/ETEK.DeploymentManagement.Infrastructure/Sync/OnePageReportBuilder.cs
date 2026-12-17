@@ -1,0 +1,146 @@
+using System.Globalization;
+using System.Text.Json;
+using ETEK.DeploymentManagement.Application.Abstractions;
+using ETEK.DeploymentManagement.Application.Sys;
+using ETEK.DeploymentManagement.Domain.Tasks;
+using ETEK.DeploymentManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace ETEK.DeploymentManagement.Infrastructure.Sync;
+
+/// <summary>
+/// The department's weekly "ONE PAGE RP" built only from mirrored SYS data (D-022). What SYS does not give
+/// (revenue recognised, yearly targets, project stages, causes/actions, training) is left out or blank, never estimated.
+/// </summary>
+public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries queries, IClock clock)
+{
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+    private const string NoSales = "(Chưa ghi phòng kinh doanh)";
+
+    public async Task<OnePageReport> BuildAsync(int? year, IReadOnlyCollection<string>? receivingIds, CancellationToken ct)
+    {
+        var today = DueStateCalculator.TodayVn(clock.UtcNow);
+        var y = year ?? today.Year;
+        var requirements = await Payloads(SysDatasets.CustomerRequirement, ct);
+        var ofYear = requirements.Where(r => Str(r.E, "CreateDate")?.StartsWith(y.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) == true).ToList();
+        var departments = ofYear.Where(r => Str(r.E, "DepartmentReceive") is not null).GroupBy(r => Str(r.E, "DepartmentReceive")!)
+            .Select(g => (Id: g.Key, Name: g.Select(r => Str(r.E, "DepartmentReceiveName")).FirstOrDefault(n => n is not null) ?? g.Key, N: g.Count()))
+            .OrderByDescending(d => d.N).ToList();
+        // default = the units that carry out deployment work; the user can tick others on the page
+        var selected = receivingIds is { Count: > 0 } ? receivingIds.ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : departments.Where(d => d.Name.Contains("TRIỂN KHAI DỰ ÁN", StringComparison.OrdinalIgnoreCase)).Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return new OnePageReport("One-Page Report: P. TKDA CÔNG NGHIỆP & DÂN SINH", y, ISOWeek.GetWeekOfYear(today.ToDateTime(TimeOnly.MinValue)),
+            today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+            departments.Select(d => new ReportDepartment(d.Id, d.Name, d.N, selected.Contains(d.Id))).ToList(),
+            [
+                await Projects(ct),
+                await Solutions(y, today, ct),
+                Requirements(ofYear.Where(r => Str(r.E, "DepartmentReceive") is { } d && selected.Contains(d)).Select(r => r.E).ToList(), y),
+            ]);
+    }
+
+    private async Task<ReportSection> Projects(CancellationToken ct)
+    {
+        var projects = await All((p, c) => queries.ListProjectsAsync(null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct);
+        var late = await All((p, c) => queries.ListPlanItemsAsync(null, ProvisionalStatusRules.Overdue, null, null, p, SysDataQueries.MaxPageSize, null, null, c), ct);
+        var maxLate = late.GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Max(r => r.Item.DaysOverdue));
+        var payloads = (await Payloads(SysDatasets.Project, ct)).ToDictionary(r => r.Id, r => r.E);
+        var sales = payloads.Values.Select(e => (Dept: Str(e, "PhongKinhDoanName") ?? NoSales, Value: Num(e, "SaleNoVAT"), Revenue: Num(e, "DoanhThuGhiNhan"))).ToList();
+        var revenue = sales.Sum(s => s.Revenue);
+        var overdue = projects.Where(p => p.Plan.State == "HasOverdue").OrderByDescending(p => maxLate.GetValueOrDefault(p.Id)).ToList();
+        return new ReportSection("DỰ ÁN",
+            [
+                new("Tổng số DA", projects.Count.ToString(Vi)),
+                new("Giá trị bán (chưa VAT)", Money(sales.Sum(s => s.Value)), "green"),
+                new("Doanh thu ghi nhận", revenue > 0 ? Money(revenue) : "SYS chưa có", "gray"),
+                new("Hoàn thành kế hoạch", projects.Count(p => p.Plan.State == ProvisionalStatusRules.Completed).ToString(Vi), "green"),
+                new("Đang thực hiện", projects.Count(p => p.Plan.State == "InProgress").ToString(Vi), "amber"),
+                new("DA có việc trễ", overdue.Count.ToString(Vi), "red"),
+                new("Số ngày trễ max", (maxLate.Count == 0 ? 0 : maxLate.Values.Max()).ToString(Vi), "red"),
+            ],
+            [new("Giá trị bán theo phòng kinh doanh (tỷ VNĐ)", ["Giá trị bán"],
+                sales.GroupBy(s => s.Dept).Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(s => s.Value) / 1e9, 1)])).Where(r => r.Values[0] > 0).OrderByDescending(r => r.Values[0]).ToList())],
+            [new("DỰ ÁN CHẬM TIẾN ĐỘ", ["STT", "MÃ DA", "TÊN DA", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
+                overdue.Select((p, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), p.Code ?? "", p.Name ?? "", p.QldaName ?? "", maxLate.GetValueOrDefault(p.Id).ToString(Vi), "", ""]).ToList())]);
+    }
+
+    private async Task<ReportSection> Solutions(int year, DateOnly today, CancellationToken ct)
+    {
+        var marker = $"GP.{year}.";
+        var all = (await All((p, c) => queries.ListSolutionsAsync(marker, null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct))
+            .Where(s => s.Code?.Contains(marker, StringComparison.Ordinal) == true).ToList();
+        var sales = (await Payloads(SysDatasets.Solution, ct)).ToDictionary(r => r.Id, r => Str(r.E, "TenPhongKinhDoanh") ?? NoSales);
+        DateOnly? Due(SolutionItem s) => ProvisionalStatusRules.Date(s.PlanDueDate);
+        // done = SYS recorded an actual date; open ones with status 6/7 are never counted late (unverified meaning)
+        int Group(SolutionItem s) => !string.IsNullOrWhiteSpace(s.ActualDueDate) ? 0 : s.StatusRaw is "6" or "7" ? 3 : Due(s) < today ? 2 : 1;
+        var late = all.Where(s => Group(s) == 2).OrderByDescending(s => today.DayNumber - Due(s)!.Value.DayNumber).ToList();
+        var weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        string Count(int g) => all.Count(s => Group(s) == g).ToString(Vi);
+        return new ReportSection($"GIẢI PHÁP {year}",
+            [
+                new("Tổng số GP", all.Count.ToString(Vi)),
+                new("Hoàn thành", Count(0), "green"),
+                new("Đang triển khai", Count(1), "amber"),
+                new("Trễ", Count(2), "red"),
+                new("Số ngày trễ max", (late.Count == 0 ? 0 : today.DayNumber - Due(late[0])!.Value.DayNumber).ToString(Vi), "red"),
+                new("Sắp đến hạn (≤ 2 ngày)", all.Count(s => Group(s) == 1 && Due(s) is { } d && d.DayNumber - today.DayNumber is >= 0 and <= 2).ToString(Vi), "amber"),
+                new("GP bắt đầu trong tuần", all.Count(s => ProvisionalStatusRules.Date(s.PlanStartDate) is { } d && d >= weekStart && d <= weekStart.AddDays(6)).ToString(Vi)),
+                new("Tạm dừng / hủy (chưa xong)", Count(3), "gray"),
+                new("Tỉ lệ hoàn thành", Percent(all.Count(s => Group(s) == 0), all.Count), "green"),
+            ],
+            [new("Số lượng GP theo phòng kinh doanh", ["Hoàn thành", "Đang triển khai", "Trễ", "Tạm dừng/hủy"],
+                all.GroupBy(s => sales.GetValueOrDefault(s.Id) ?? NoSales)
+                    .Select(g => new ReportBarRow(g.Key, Enumerable.Range(0, 4).Select(i => (double)g.Count(s => Group(s) == i)).ToList()))
+                    .OrderByDescending(r => r.Values.Sum()).ToList())],
+            [new("GIẢI PHÁP CHẬM TIẾN ĐỘ", ["STT", "MÃ GP", "TÊN GP", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
+                late.Select((s, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), s.Code ?? "", s.Name ?? "", s.ReceiverName ?? "", (today.DayNumber - Due(s)!.Value.DayNumber).ToString(Vi), "", ""]).ToList())]);
+    }
+
+    private static ReportSection Requirements(IReadOnlyList<JsonElement> reqs, int year)
+    {
+        static bool HasSolution(JsonElement e) => e.TryGetProperty("ListSolution", out var l) && l.ValueKind == JsonValueKind.Array && l.GetArrayLength() > 0;
+        static bool Chosen(JsonElement e) => HasSolution(e) && e.GetProperty("ListSolution").EnumerateArray().Any(s => s.TryGetProperty("IsChosen", out var c) && c.ValueKind == JsonValueKind.True);
+        int total = reqs.Count, has = reqs.Count(HasSolution), chosen = reqs.Count(Chosen);
+        var bySales = reqs.GroupBy(e => Str(e, "DepartmentRequestName") ?? NoSales)
+            .Select(g => (Dept: g.Key, Total: g.Count(), Has: g.Count(HasSolution), Chosen: g.Count(Chosen))).OrderByDescending(x => x.Total).ToList();
+        return new ReportSection($"YÊU CẦU KHÁCH HÀNG {year}",
+            [
+                new("Tổng số YCKH", total.ToString(Vi)),
+                new("Đã có GP", has.ToString(Vi), "green"),
+                new("Đã chốt GP", chosen.ToString(Vi), "amber"),
+                new("Chưa có GP", (total - has).ToString(Vi), "red"),
+                new("Tỉ lệ có GP", Percent(has, total), "green"),
+            ],
+            [
+                new("Phễu chuyển đổi YCKH", ["Số lượng"], [new("Tổng số YCKH", [total]), new("Đã có GP", [has]), new("Đã chốt GP", [chosen])]),
+                new("YCKH theo phòng kinh doanh", ["YCKH", "Đã có GP", "Đã chốt GP"], bySales.Select(x => new ReportBarRow(x.Dept, [x.Total, x.Has, x.Chosen])).ToList()),
+            ],
+            [new("TỈ LỆ CHUYỂN ĐỔI THEO PHÒNG KINH DOANH", ["PHÒNG KINH DOANH", "YCKH", "ĐÃ CÓ GP", "ĐÃ CHỐT GP", "TỈ LỆ CÓ GP"],
+                bySales.Select(x => (IReadOnlyList<string>)[x.Dept, x.Total.ToString(Vi), x.Has.ToString(Vi), x.Chosen.ToString(Vi), Percent(x.Has, x.Total)]).ToList())]);
+    }
+
+    private static string Percent(int part, int total) => total == 0 ? "—" : Math.Round(100.0 * part / total).ToString(Vi) + "%";
+    private static string Money(double v) => Math.Round(v).ToString("N0", Vi) + " VNĐ";
+
+    private static async Task<List<T>> All<T>(Func<int, CancellationToken, Task<PagedResult<T>>> read, CancellationToken ct)
+    {
+        var all = new List<T>();
+        for (var page = 1; ; page++)
+        {
+            var r = await read(page, ct);
+            all.AddRange(r.Items);
+            if (r.Items.Count == 0 || all.Count >= r.Total) return all;
+        }
+    }
+
+    private async Task<List<(string Id, JsonElement E)>> Payloads(string dataset, CancellationToken ct) =>
+        (await db.SysRecords.AsNoTracking().Where(r => r.Dataset == dataset).Select(r => new { r.SysId, r.PayloadJson }).ToListAsync(ct))
+        .Select(r => { using var doc = JsonDocument.Parse(r.PayloadJson); return (r.SysId, doc.RootElement.Clone()); }).ToList();
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+
+    private static double Num(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+}

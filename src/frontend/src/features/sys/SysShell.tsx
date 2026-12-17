@@ -14,6 +14,7 @@ interface NavItem { to: string; label: string; icon: IconName; partial?: boolean
 export const SYS_NAV: { group: string; items: NavItem[] }[] = [
   { group: "NGUỒN SYS", items: [
     { to: "/", label: "Tổng quan nguồn", icon: "dashboard" },
+    { to: "/reports", label: "Báo cáo One Page", icon: "report" },
     { to: "/projects", label: "Dự án", icon: "folder" },
     { to: "/solutions", label: "Giải pháp", icon: "layers" },
     { to: "/requirements", label: "Yêu cầu khách hàng", icon: "report" },
@@ -24,7 +25,6 @@ export const SYS_NAV: { group: string; items: NavItem[] }[] = [
     { to: "/overdue", label: "Công việc quá hạn", icon: "alert" },
   ] },
   { group: "CHƯA ĐỦ DỮ LIỆU (PARTIAL)", items: [
-    { to: "/reports", label: "Báo cáo", icon: "report", partial: true },
     { to: "/notifications", label: "Thông báo", icon: "bell", partial: true },
   ] },
   { group: "SYSTEM", items: [{ to: "/administration", label: "Đồng bộ & Quản trị", icon: "settings" }] },

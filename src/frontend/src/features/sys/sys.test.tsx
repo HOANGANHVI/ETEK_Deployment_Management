@@ -147,7 +147,7 @@ describe("SYS mode: honest data states", () => {
     expect(await screen.findByText(/Không tìm thấy dự án/)).toBeTruthy();
   });
 
-  it.each(["/reports", "/notifications"])("%s is an explicit PARTIAL page", async (path) => {
+  it.each(["/notifications"])("%s is an explicit PARTIAL page", async (path) => {
     mockApi((u) => u.pathname === "/api/source" ? { body: source() } : { body: [] });
     open(path);
     expect(await screen.findByText(/chưa có dữ liệu SYS/)).toBeTruthy();
@@ -171,6 +171,18 @@ describe("SYS mode: honest data states", () => {
     expect(refreshTarget("/projects")).toEqual({ page: "projects" });
     expect(refreshTarget("/employees/e1")).toEqual({ page: "employee", id: "e1" });
     for (const p of ["/", "/workload", "/tasks", "/overdue", "/administration"]) expect(refreshTarget(p)).toBeNull();
+  });
+
+  it("one page report renders the backend figures and offers copy and Excel", async () => {
+    mockApi((u) => u.pathname === "/api/source" ? { body: source() } : { body: {
+      title: "One-Page Report: thử", year: 2026, week: 51, today: "17/12/2026", departments: [{ id: "d1", name: "PHÒNG TRIỂN KHAI", requirements: 3, selected: true }],
+      sections: [{ title: "DỰ ÁN", kpis: [{ label: "Tổng số DA", value: "40", tone: "blue" }], charts: [{ title: "Phễu", series: ["Số lượng"], rows: [{ label: "Tổng", values: [3] }] }], tables: [{ title: "DỰ ÁN CHẬM TIẾN ĐỘ", columns: ["STT", "MÃ DA"], rows: [["1", "P-9"]] }] }],
+    } });
+    open("/reports");
+    expect(await screen.findByText("P-9")).toBeTruthy();
+    expect(screen.getByText("40")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sao chép toàn bộ" })).toBeTruthy();
+    expect(screen.getByText("Tải Excel").getAttribute("href")).toBe("/api/sys/report/one-page.xlsx");
   });
 
   it("the other nav entries exist for every route", async () => {
@@ -501,7 +513,7 @@ describe("every screen opens with statistics", () => {
   it.each([
     ["/projects", "Tổng số dự án"], ["/solutions", "Tổng số giải pháp"], ["/requirements", "Tổng số yêu cầu"], ["/tasks", "Tổng số mục kế hoạch"],
     ["/overdue", "Tổng số mục kế hoạch"], ["/employees", "Nhân viên phòng"], ["/assignees", "Tài khoản được giao việc"], ["/administration", "Bản ghi SYS đã đồng bộ"],
-    ["/reports", "Giải pháp"], ["/notifications", "Mục kế hoạch quá hạn"],
+    ["/notifications", "Mục kế hoạch quá hạn"],
   ])("%s starts with KPI cards (%s)", async (path, label) => {
     mockApi(api(paged([])));
     open(path);

@@ -4,6 +4,7 @@ using System.Text;
 using ETEK.DeploymentManagement.Application.Abstractions;
 using ETEK.DeploymentManagement.Application.Security;
 using ETEK.DeploymentManagement.Application.Sys;
+using ETEK.DeploymentManagement.Infrastructure.Sync;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ETEK.DeploymentManagement.Api;
@@ -80,6 +81,14 @@ public static class SysEndpoints
         sys.MapGet("/workload/{accountId}", async (IWorkloadQueries q, string accountId, int? weeksBack, int? weeksAhead, CancellationToken ct) =>
             await q.GetAccountAsync(accountId, weeksBack ?? 8, weeksAhead ?? 16, ct) is { } d ? Results.Ok(d) : Results.NotFound());
         sys.MapGet("/summary", async (ISysDataQueries queries, CancellationToken ct) => Results.Ok(await queries.GetSummaryAsync(ct)));
+        sys.MapGet("/report/one-page", async (OnePageReportBuilder report, int? year, string[] receive, CancellationToken ct) =>
+            year is < 2000 or > 2100 ? Results.BadRequest(new { error = "Year" }) : Results.Ok(await report.BuildAsync(year, receive, ct)));
+        sys.MapGet("/report/one-page.xlsx", async (OnePageReportBuilder report, int? year, string[] receive, CancellationToken ct) =>
+        {
+            if (year is < 2000 or > 2100) return Results.BadRequest(new { error = "Year" });
+            var r = await report.BuildAsync(year, receive, ct);
+            return Results.File(OnePageReportExcel.Write(r), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"One-Page-Report-{r.Year}-Tuan-{r.Week}.xlsx");
+        });
     }
 
     private static async Task Audit(IAuditLog audit, ILogger log, string actor, string action, string target, string outcome, string? detail, CancellationToken ct)

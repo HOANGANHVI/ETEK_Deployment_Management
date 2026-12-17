@@ -178,3 +178,11 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 ## 2026-12-17 — Bỏ khóa quản trị ở giao diện (D-020)
 - Lưu tài khoản SYS và "Đồng bộ ngay" (`POST /api/sys/sync-now`) dùng quyền như đọc dữ liệu; mật khẩu vẫn mã hóa (khóa từ chuỗi kết nối CSDL).
 - Rủi ro: chạy Development với web mở ra mạng LAN thì người cùng mạng đổi được tài khoản đồng bộ.
+
+## 2026-12-17 — Báo cáo One Page từ dữ liệu SYS (D-022)
+
+- Trang `/reports`, API `GET /api/sys/report/one-page` và `.xlsx`; chỉ đọc bản sao dữ liệu SYS, không gọi ghi.
+- Kết quả chạy: backend 5 domain + 237 integration đạt; frontend 96 test đạt; build đạt; Docker build lại, API trả dữ liệu thật, file Excel mở được bằng Excel.
+- Chưa kiểm thử: thao tác dán vào Word/Outlook.
+- Giới hạn: SYS chưa có doanh thu ghi nhận, chỉ tiêu năm, tiến độ theo giai đoạn, báo giá, đào tạo, danh mục ứng dụng; cột Nguyên nhân/Hành động để trống; Excel chỉ có bảng, không có biểu đồ; số YCKH thiếu do API tìm kiếm yêu cầu không trả đủ.
+- Cách đếm (PROPOSED, chờ PO xác nhận): xem D-022 trong `documentation/docs/03_DECISION_LOG.md`.

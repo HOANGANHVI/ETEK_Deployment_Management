@@ -209,3 +209,7 @@ tr.tree-parent td { font-weight: 600; background: rgb(0 0 0 / 2%); }
 .account-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 .account-ok { color: #1f7a52; }
 .account-bad { color: #b3362f; }
+
+.report-sheet { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; overflow-x: auto; }
+.report-units { margin-bottom: 10px; font-size: 13px; }
+.report-units label { display: block; margin: 4px 0 0 4px; }
