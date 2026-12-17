@@ -155,7 +155,7 @@ describe("SYS mode: honest data states", () => {
     expect(calls.filter((c) => c !== "/api/source" && c !== "/api/sys/summary")).toEqual([]);   // PARTIAL pages fetch only the verified summary
   });
 
-  it("admin page keeps save and sync disabled until an admin key is typed, and never pre-fills the password", async () => {
+  it("admin page offers save and sync without any extra key, and never pre-fills the password", async () => {
     mockApi((u) => u.pathname === "/api/source" ? { body: source() }
       : u.pathname === "/api/sys-account" ? { body: { username: "sync-user", source: "env", hasPassword: true, updatedAt: null, rejected: null, canSave: true } }
       : { body: [run(), run({ dataset: "solution", status: "Failed", errorCode: "AuthFailed", errorMessage: "HTTP 401" })] });
@@ -163,8 +163,7 @@ describe("SYS mode: honest data states", () => {
     expect(await screen.findByText("AuthFailed")).toBeTruthy();
     expect(await screen.findByDisplayValue("sync-user")).toBeTruthy();
     expect((screen.getByLabelText("Mật khẩu SYS") as HTMLInputElement).value).toBe("");
-    for (const name of ["Lưu và kiểm tra", "Đồng bộ ngay"]) expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Khóa quản trị"), { target: { value: "k" } });
+    expect((screen.getByRole("button", { name: "Lưu và kiểm tra" }) as HTMLButtonElement).disabled).toBe(true);   // no password typed yet
     expect((screen.getByRole("button", { name: "Đồng bộ ngay" }) as HTMLButtonElement).disabled).toBe(false);
   });
 

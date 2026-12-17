@@ -174,3 +174,7 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 - Migration mới `AddSysCredential` (chỉ tạo bảng).
 - Kiểm thử: 234 integration + 5 domain + 97 frontend đạt, frontend build được. CHƯA kiểm tra với SYS thật hay PostgreSQL thật.
 - Giới hạn: khi có người bấm lưu, khóa quản trị và mật khẩu đi qua HTTP nếu chưa bật HTTPS; chỉ dùng trên máy/mạng tin cậy.
+
+## 2026-12-17 — Bỏ khóa quản trị ở giao diện (D-020)
+- Lưu tài khoản SYS và "Đồng bộ ngay" (`POST /api/sys/sync-now`) dùng quyền như đọc dữ liệu; mật khẩu vẫn mã hóa (khóa từ chuỗi kết nối CSDL).
+- Rủi ro: chạy Development với web mở ra mạng LAN thì người cùng mạng đổi được tài khoản đồng bộ.

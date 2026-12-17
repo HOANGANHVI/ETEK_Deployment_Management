@@ -57,7 +57,6 @@ services:
     restart: unless-stopped
     environment:
       DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      Admin__ApiKey: ${Admin__ApiKey:-}   # also decrypts the SYS account saved from the app
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       SysIntegration__BaseUrl: ${SysIntegration__BaseUrl:-}
       SysIntegration__Enabled: ${SysIntegration__Enabled:-false}

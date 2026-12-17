@@ -29,7 +29,7 @@ public sealed class OptionsCredentialSource(IOptions<SysIntegrationOptions> opti
     public Task RejectedAsync(string version, string message, CancellationToken ct) => Task.CompletedTask;
 }
 
-/// <summary>AES-GCM with a key derived from Admin:ApiKey, so the database alone never reveals the SYS password.</summary>
+/// <summary>AES-GCM with a key kept outside the database (see DbCredentialSource.Key), so a database copy alone never reveals the password.</summary>
 public static class SecretBox
 {
     private const int Salt = 16, Nonce = 12, Tag = 16;
@@ -66,6 +66,10 @@ public sealed class DbCredentialSource(IServiceScopeFactory scopes, IOptions<Sys
 {
     private readonly OptionsCredentialSource _fallback = new(options);
 
+    /// <summary>Key material API and Worker already share: Credentials:Key if set, otherwise the database connection string.</summary>
+    public static string? Key(IConfiguration c) =>
+        c["Credentials:Key"] is { Length: > 0 } k ? k : c.GetConnectionString("Default") is { Length: > 0 } cs ? cs : null;
+
     public async Task<SysCredentials> GetAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
@@ -78,10 +82,10 @@ public sealed class DbCredentialSource(IServiceScopeFactory scopes, IOptions<Sys
             throw new SysIntegrationException(SysIntegrationException.Transient, $"The stored SYS account could not be read ({e.GetType().Name}); is the database migrated?");
         }
         if (row is null) return await _fallback.GetAsync(ct);
-        var key = config["Admin:ApiKey"];
+        var key = Key(config);
         var password = string.IsNullOrEmpty(key) ? null : SecretBox.Open(row.PasswordCipher, key);
         return new SysCredentials(row.Username, password ?? "", row.Version.ToString("N"), true,
-            password is null ? "The saved SYS password cannot be decrypted (Admin__ApiKey changed or missing); save it again." : row.RejectedMessage);
+            password is null ? "The saved SYS password cannot be decrypted (the database connection settings changed); save it again." : row.RejectedMessage);
     }
 
     public async Task RejectedAsync(string version, string message, CancellationToken ct)

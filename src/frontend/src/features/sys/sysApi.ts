@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 /**
  * Typed client for the ETEK backend (/api/...). The browser never talks to SYS and holds no credentials.
- * Reads are GET. The only other calls: page refresh (backend re-reads SYS when stale) and, with an admin key typed by the
- * user and kept in memory only, saving the SYS account and "sync now". The SYS password is sent once and never read back.
+ * Reads are GET. The only other calls: page refresh (backend re-reads SYS when stale), "sync now" and saving the SYS
+ * account. The SYS password is sent once and never read back.
  * Status/date values arrive as RAW strings from SYS; their meaning is unconfirmed, so nothing here interprets them.
  */
 
@@ -103,10 +103,9 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function send<T>(method: "POST" | "PUT", path: string, body?: unknown, adminKey?: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+async function send<T>(method: "POST" | "PUT", path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", "X-ETEK-UI": "1" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (adminKey) headers["X-Admin-Key"] = adminKey;
   let res: Response;
   try { res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch { throw new ApiError(0, "Không kết nối được ETEK Backend. Kiểm tra API đã chạy chưa."); }
@@ -137,8 +136,8 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
 export const sysApi = {
   refresh: (page: string, id?: string) => send<RefreshResult>("POST", `/api/sys/refresh?page=${page}${id ? `&id=${encodeURIComponent(id)}` : ""}`),
   account: () => get<SysAccount>("/api/sys-account"),
-  saveAccount: (username: string, password: string, adminKey: string) => send<{ ok: boolean; error: string | null }>("PUT", "/api/sys-account", { username, password }, adminKey),
-  syncNow: (adminKey: string) => send<SyncRun[]>("POST", "/api/sync/run", undefined, adminKey),
+  saveAccount: (username: string, password: string) => send<{ ok: boolean; error: string | null }>("PUT", "/api/sys-account", { username, password }),
+  syncNow: () => send<SyncRun[]>("POST", "/api/sys/sync-now"),
   source: () => get<SourceStatus>("/api/source"),
   employees: (p: { q?: string; page?: number; pageSize?: number; dir?: string; roster?: boolean }) => get<Paged<EmployeeItem>>("/api/sys/employees", p),
   employee: (id: string) => get<EmployeeDetail>(`/api/sys/employees/${encodeURIComponent(id)}`),

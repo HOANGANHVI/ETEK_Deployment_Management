@@ -126,8 +126,8 @@ public class ApiTests : IDisposable
             .Select(e => (Path: e.RoutePattern.RawText ?? "", Methods: e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? []))
             .Where(r => r.Path.StartsWith("/api")).ToList();
         var writes = routes.Where(r => r.Methods.Any(m => m != "GET")).ToList();
-        // manual sync and the SYS sign-in need the admin key; page refresh only reads SYS into the local mirror
-        Assert.Equal(["/api/sync/run", "/api/sys-account", "/api/sys/refresh"], writes.Select(w => w.Path.TrimEnd('/')).OrderBy(p => p, StringComparer.Ordinal));
+        // manual sync needs the admin key or the same access as reading; page refresh only reads SYS into the local mirror
+        Assert.Equal(["/api/sync/run", "/api/sys-account", "/api/sys/refresh", "/api/sys/sync-now"], writes.Select(w => w.Path.TrimEnd('/')).OrderBy(p => p, StringComparer.Ordinal));
     }
 
     // ---------- reads ----------

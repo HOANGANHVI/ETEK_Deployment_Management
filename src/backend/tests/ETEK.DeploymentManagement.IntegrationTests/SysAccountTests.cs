@@ -35,18 +35,18 @@ public class DailyScheduleTests
 
 public sealed class SysAccountApiTests : IDisposable
 {
-    private const string AdminKey = "admin-FAKE-key";
+    private const string Key = "store-FAKE-key";
     private const string NewPassword = "new-FAKE-password-4471";
     private readonly TestDb _db = new();
     private readonly FakeSysHandler _sys = new();
     public void Dispose() => _db.Dispose();
 
-    private WebApplicationFactory<Program> Factory() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+    private WebApplicationFactory<Program> Factory(bool anonymous = true) => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
         b.UseEnvironment("Testing");
         b.UseSetting("Database:MigrateOnStartup", "false");
-        b.UseSetting("Access:AllowAnonymousRead", "true");
-        b.UseSetting("Admin:ApiKey", AdminKey);
+        b.UseSetting("Access:AllowAnonymousRead", anonymous.ToString());
+        b.UseSetting("Credentials:Key", Key);
         foreach (var (k, v) in new[] { ("Enabled", "true"), ("BaseUrl", "https://sys.invalid"), ("Username", "env-user"), ("Password", Fake.Password), ("DepartmentId", "d"), ("SbuId", "s") })
             b.UseSetting("SysIntegration:" + k, v);
         b.ConfigureTestServices(s =>
@@ -56,18 +56,18 @@ public sealed class SysAccountApiTests : IDisposable
         });
     });
 
-    private static HttpRequestMessage Save(string? key, string password)
+    private static HttpRequestMessage Save(string password)
     {
         var m = new HttpRequestMessage(HttpMethod.Put, "/api/sys-account") { Content = JsonContent.Create(new { username = "new-user", password }) };
-        if (key is not null) m.Headers.Add("X-Admin-Key", key);
         return m;
     }
 
     [Fact]
-    public async Task Saving_needs_the_admin_key()
+    public async Task Without_sign_in_outside_local_development_nothing_can_be_saved_or_synced()
     {
-        var c = Factory().CreateClient();
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Save("wrong", NewPassword))).StatusCode);
+        var c = Factory(anonymous: false).CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Save(NewPassword))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsync("/api/sys/sync-now", null)).StatusCode);
         Assert.Equal(0, _sys.TokenCalls);
         Assert.Empty(_db.NewContext().SysCredentials);
     }
@@ -76,12 +76,12 @@ public sealed class SysAccountApiTests : IDisposable
     public async Task A_saved_account_is_encrypted_used_for_sign_in_and_never_returned()
     {
         var c = Factory().CreateClient();
-        var body = await (await c.SendAsync(Save(AdminKey, NewPassword))).Content.ReadAsStringAsync();
+        var body = await (await c.SendAsync(Save(NewPassword))).Content.ReadAsStringAsync();
         Assert.Contains("\"ok\":true", body);
         Assert.Contains("username=new-user", _sys.Requests.Single(r => r.Path == "/token").Body);
         var row = _db.NewContext().SysCredentials.Single();
         Assert.DoesNotContain(NewPassword, row.PasswordCipher);
-        Assert.Equal(NewPassword, SecretBox.Open(row.PasswordCipher, AdminKey));
+        Assert.Equal(NewPassword, SecretBox.Open(row.PasswordCipher, Key));
         var shown = await c.GetStringAsync("/api/sys-account");
         Assert.Contains("\"source\":\"app\"", shown);
         Assert.DoesNotContain(NewPassword, shown);
@@ -93,16 +93,16 @@ public sealed class SysAccountApiTests : IDisposable
     {
         _sys.Routes["/token"] = _ => FakeSysHandler.Json("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest);
         var first = Factory().CreateClient();
-        Assert.Contains("\"ok\":false", await (await first.SendAsync(Save(AdminKey, "bad"))).Content.ReadAsStringAsync());
+        Assert.Contains("\"ok\":false", await (await first.SendAsync(Save("bad"))).Content.ReadAsStringAsync());
 
         var restarted = Factory();   // new process: nothing in memory
         restarted.CreateClient();
         await Assert.ThrowsAsync<SysIntegrationException>(() => restarted.Services.GetRequiredService<SysTokenProvider>().GetTokenAsync(default));
         Assert.Equal(1, _sys.TokenCalls);
 
-        await first.SendAsync(Save(AdminKey, "bad2"));
-        await first.SendAsync(Save(AdminKey, "bad3"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await first.SendAsync(Save(AdminKey, "bad4"))).StatusCode);
+        await first.SendAsync(Save("bad2"));
+        await first.SendAsync(Save("bad3"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await first.SendAsync(Save("bad4"))).StatusCode);
         Assert.Equal(3, _sys.TokenCalls);
     }
 }
