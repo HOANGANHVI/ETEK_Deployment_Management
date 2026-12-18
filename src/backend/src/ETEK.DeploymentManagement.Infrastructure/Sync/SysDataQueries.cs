@@ -170,8 +170,11 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
         return Page(Order(Filter(all, q, r => r.Code, r => r.Name, r => r.CustomerName), RequirementSorts, sort, dir, r => r.Id), page, pageSize);
     }
 
-    public async Task<SolutionItem?> GetSolutionAsync(string id, CancellationToken ct) =>
-        await db.SysRecords.AsNoTracking().FirstOrDefaultAsync(x => x.Dataset == SysDatasets.Solution && x.SysId == id, ct) is { } r ? Resolve(ToSolution(r), await ProjectIdByCode(ct)) with { Extra = ToSolutionExtra(r) } : null;
+    public async Task<SolutionItem?> GetSolutionAsync(string id, CancellationToken ct)
+    {
+        await LoadDoneRequirements(ct);
+        return await db.SysRecords.AsNoTracking().FirstOrDefaultAsync(x => x.Dataset == SysDatasets.Solution && x.SysId == id, ct) is { } r ? Resolve(ToSolution(r), await ProjectIdByCode(ct)) with { Extra = ToSolutionExtra(r) } : null;
+    }
 
     public async Task<RequirementDetail?> GetRequirementAsync(string id, CancellationToken ct)
     {
@@ -585,8 +588,19 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
     }
 
     // ---------------- helpers ----------------
-    private Task<List<SysRecord>> Load(string dataset, CancellationToken ct) =>
-        db.SysRecords.AsNoTracking().Where(r => r.Dataset == dataset).ToListAsync(ct);
+    private async Task<List<SysRecord>> Load(string dataset, CancellationToken ct)
+    {
+        if (dataset == SysDatasets.Solution) await LoadDoneRequirements(ct);
+        return await db.SysRecords.AsNoTracking().Where(r => r.Dataset == dataset).ToListAsync(ct);
+    }
+
+    /// <summary>Ids of requirements SYS shows as "Đã hoàn thành" (Status 2); read before solutions are mapped (D-025).</summary>
+    private HashSet<string> doneRequirements = [];
+    private async Task LoadDoneRequirements(CancellationToken ct)
+    {
+        var reqs = await db.SysRecords.AsNoTracking().Where(r => r.Dataset == SysDatasets.CustomerRequirement).ToListAsync(ct);
+        doneRequirements = reqs.Where(r => WithRoot(r, e => SysJson.Str(e, "Status")) == "2").Select(r => r.SysId).ToHashSet(StringComparer.Ordinal);
+    }
 
     private static IEnumerable<T> Filter<T>(IEnumerable<T> src, string? q, params Func<T, string?>[] fields)
     {
@@ -626,7 +640,8 @@ public sealed class SysDataQueries(AppDbContext db, IOptions<SysIntegrationOptio
             foreach (var l in arr.EnumerateArray())
                 links.Add(new SolutionProjectLink(SysJson.Str(l, "ProjectId"), SysJson.Str(l, "ProjectCode"), SysJson.Str(l, "ProjectName")));
         var status = SysJson.Str(e, "Status"); var planDue = SysJson.Str(e, "PlanDueDate"); var actualDue = SysJson.Str(e, "ActualDueDate");
-        var (state, days) = ProvisionalStatusRules.Solution(status, planDue, actualDue, clock.UtcNow);
+        var (state, days) = ProvisionalStatusRules.Solution(status, planDue, actualDue, clock.UtcNow,
+            SysJson.Str(e, "CustomerRequirementId") is { } reqId && doneRequirements.Contains(reqId));
         return new SolutionItem(
             r.SysId, SysJson.Str(e, "Code"), SysJson.Str(e, "Name"), SysJson.Str(e, "CustomerName"),
             SysJson.Str(e, "ReceiverId"), SysJson.Str(e, "RecieverName"),   // sic

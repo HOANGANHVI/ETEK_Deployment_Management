@@ -63,6 +63,9 @@ public class StatusRulesTests
     public void Solution_status_6_and_7_are_excluded_so_a_possibly_cancelled_item_is_never_reported_late(string status) =>
         Assert.Equal((R.Excluded, 0), R.Solution(status, "2020-01-01T00:00:00", null, Now));
 
+    [Fact] public void Solution_whose_requirement_is_done_in_SYS_is_completed_even_without_actual_date() =>
+        Assert.Equal((R.Completed, 0), R.Solution("5", "2025-05-20T00:00:00", null, Now, requirementDone: true));
+
     [Fact] public void Solution_with_future_plan_is_not_due() => Assert.Equal((R.NotDue, 0), R.Solution("1", "2027-01-01T00:00:00", null, Now));
     [Fact] public void Solution_without_plan_date_is_unknown() => Assert.Equal((R.Unknown, 0), R.Solution("1", null, null, Now));
 

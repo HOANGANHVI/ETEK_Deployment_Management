@@ -29,9 +29,12 @@ public static class ProvisionalStatusRules
         return Map(DueStateCalculator.Evaluate(Date(planDue), done, now));
     }
 
-    public static (string State, int DaysOverdue) Solution(string? status, string? planDue, string? actualDue, DateTimeOffset now)
+    public static (string State, int DaysOverdue) Solution(string? status, string? planDue, string? actualDue, DateTimeOffset now, bool requirementDone = false)
     {
         if (status is "6" or "7") return (Excluded, 0);
+        // D-025: the parent customer requirement is "Đã hoàn thành" in SYS (requirement Status 2, confirmed by the SYS badge) -> its solution is not late,
+        // even when SYS left ActualDueDate empty (KTCN.GP.2025.1122 / YC.4652).
+        if (requirementDone) return (Completed, 0);
         return Map(DueStateCalculator.Evaluate(Date(planDue), !string.IsNullOrWhiteSpace(actualDue), now));
     }
 
