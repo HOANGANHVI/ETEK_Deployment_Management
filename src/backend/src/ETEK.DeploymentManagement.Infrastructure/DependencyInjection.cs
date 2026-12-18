@@ -1,5 +1,6 @@
 using ETEK.DeploymentManagement.Application.Abstractions;
 using ETEK.DeploymentManagement.Infrastructure.Persistence;
+using ETEK.DeploymentManagement.Infrastructure.Sheets;
 using ETEK.DeploymentManagement.Infrastructure.Sync;
 using ETEK.DeploymentManagement.Infrastructure.SysIntegration;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,9 @@ public static class DependencyInjection
         services.AddScoped<SysSyncService>();
         services.AddScoped<ISysSyncService>(sp => sp.GetRequiredService<SysSyncService>());
         services.AddScoped<PageRefreshService>();
+        services.AddOptions<SheetsOptions>().Bind(configuration.GetSection(SheetsOptions.SectionName));
+        services.AddHttpClient("sheets");
+        services.AddSingleton<ISheetSource, HttpSheetSource>();
         services.AddScoped<OnePageReportBuilder>();
         services.AddOptions<WorkloadOptions>().Bind(configuration.GetSection(WorkloadOptions.SectionName));
         services.AddScoped<ISysDataQueries, SysDataQueries>();

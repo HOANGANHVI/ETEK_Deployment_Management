@@ -4,6 +4,7 @@ using ETEK.DeploymentManagement.Application.Abstractions;
 using ETEK.DeploymentManagement.Application.Sys;
 using ETEK.DeploymentManagement.Domain.Tasks;
 using ETEK.DeploymentManagement.Infrastructure.Persistence;
+using ETEK.DeploymentManagement.Infrastructure.Sheets;
 using Microsoft.EntityFrameworkCore;
 
 namespace ETEK.DeploymentManagement.Infrastructure.Sync;
@@ -12,14 +13,26 @@ namespace ETEK.DeploymentManagement.Infrastructure.Sync;
 /// The department's weekly "ONE PAGE RP" built only from mirrored SYS data (D-022). What SYS does not give
 /// (revenue recognised, yearly targets, project stages, causes/actions, training) is left out or blank, never estimated.
 /// </summary>
-public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries queries, IClock clock)
+public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries queries, IClock clock, ISheetSource sheets)
 {
     private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
     private const string NoSales = "(Chưa ghi phòng kinh doanh)";
+    /// <summary>The unit this report is for; the workbook counts only requirements this unit receives.</summary>
+    public const string ReportDepartment = "PHÒNG TRIỂN KHAI DỰ ÁN CÔNG NGHIỆP VÀ DÂN SINH";
+    /// <summary>Department codes used in the project sheet (as labelled in the department's workbook).</summary>
+    private static readonly Dictionary<string, string> SalesUnits = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["P10"] = "NGÀNH CÔNG NGHIỆP", ["P35"] = "NGÀNH ĐIỆN TỬ", ["P12"] = "NGÀNH TIÊU DÙNG", ["P13"] = "ETEK PARKING", ["P45"] = "INTRALOGISTICS",
+    };
 
     public async Task<OnePageReport> BuildAsync(int? year, IReadOnlyCollection<string>? receivingIds, CancellationToken ct)
     {
         var today = DueStateCalculator.TodayVn(clock.UtcNow);
+        var warnings = new List<string>();
+        async Task<SheetResult> Sheet(SheetKind k) { var r = await sheets.ReadAsync(k, ct); if (r.Error is not null) warnings.Add(r.Error); return r; }
+        var projectSheet = await Sheet(SheetKind.Projects); var lateSheet = await Sheet(SheetKind.Late);
+        var issueSheet = await Sheet(SheetKind.Issues); var appSheet = await Sheet(SheetKind.Apps);
+        var notes = ManualSheets.LateNotes(lateSheet.Rows);
         var y = year ?? today.Year;
         var requirements = await Payloads(SysDatasets.CustomerRequirement, ct);
         var ofYear = requirements.Where(r => Str(r.E, "CreateDate")?.StartsWith(y.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) == true).ToList();
@@ -28,32 +41,61 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
             .OrderByDescending(d => d.N).ToList();
         // default = the units that carry out deployment work; the user can tick others on the page
         var selected = receivingIds is { Count: > 0 } ? receivingIds.ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : departments.Where(d => d.Name.Contains("TRIỂN KHAI DỰ ÁN", StringComparison.OrdinalIgnoreCase)).Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            : departments.Where(d => d.Name.Equals(ReportDepartment, StringComparison.OrdinalIgnoreCase)).Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         return new OnePageReport("One-Page Report: P. TKDA CÔNG NGHIỆP & DÂN SINH", y, ISOWeek.GetWeekOfYear(today.ToDateTime(TimeOnly.MinValue)),
             today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             departments.Select(d => new ReportDepartment(d.Id, d.Name, d.N, selected.Contains(d.Id))).ToList(),
             [
-                await Projects(ct),
-                await Solutions(y, today, ct),
+                await Projects(projectSheet.Available ? ManualSheets.Projects(projectSheet.Rows) : null, notes, ct),
+                await Solutions(y, today, notes, ct),
                 Requirements(ofYear.Where(r => Str(r.E, "DepartmentReceive") is { } d && selected.Contains(d)).Select(r => r.E).ToList(), y),
-            ]);
+                .. ExtraSection(issueSheet, appSheet),
+            ], warnings);
     }
 
-    private async Task<ReportSection> Projects(CancellationToken ct)
+    private static IEnumerable<ReportSection> ExtraSection(SheetResult issues, SheetResult apps)
+    {
+        var tables = new List<ReportTable>();
+        if (issues.Available) tables.Add(new("VẤN ĐỀ CÁC DỰ ÁN", ["STT", "MÃ DA", "TÊN DA", "GIAI ĐOẠN", "VẤN ĐỀ KHÓ KHĂN", "PHƯƠNG ÁN ĐỀ XUẤT", "KẾ HOẠCH", "TÌNH TRẠNG"], ManualSheets.Issues(issues.Rows)));
+        if (apps.Available) tables.Add(new("ỨNG DỤNG", ["MẢNG KINH DOANH", "ỨNG DỤNG", "SẢN PHẨM", "DỰ ÁN ĐANG FOLLOW", "DỰ ÁN ĐANG TRIỂN KHAI", "GP ĐANG FOLLOW", "GP ĐANG TRIỂN KHAI", "TÀI LIỆU"], ManualSheets.Apps(apps.Rows)));
+        if (tables.Count > 0) yield return new ReportSection("VẤN ĐỀ VÀ ỨNG DỤNG", [], [], tables);
+    }
+
+    /// <summary>Revenue and project stage come from the department's sheet (SYS has no recognised revenue or stage).</summary>
+    private static (ReportKpi Kpi, List<ReportBars> Charts) FromSheet(IReadOnlyList<ManualProject>? manual)
+    {
+        if (manual is null) return (new("Doanh thu ghi nhận", "Chưa có nguồn", "gray"), []);
+        var revenue = manual.Sum(p => p.Revenue);
+        var byUnit = manual.Where(p => p.Revenue > 0).GroupBy(p => SalesUnits.GetValueOrDefault(p.Dept) ?? (p.Dept.Length > 0 ? p.Dept : NoSales))
+            .Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(p => p.Revenue) / 1e9, 1)])).OrderByDescending(r => r.Values[0]).ToList();
+        bool Late(ManualProject p) => p.Progress.Contains("Chậm", StringComparison.OrdinalIgnoreCase);
+        var stages = ManualSheets.Stages.Select(s =>
+        {
+            var inStage = manual.Where(p => string.Equals(p.Stage, s, StringComparison.OrdinalIgnoreCase)).ToList();
+            return new ReportBarRow(s, [inStage.Count, inStage.Count(Late), inStage.Where(Late).Select(p => p.DaysLate).DefaultIfEmpty(0).Max()]);
+        }).ToList();
+        return (new("Doanh thu ghi nhận", revenue > 0 ? Money(revenue) : "Chưa có", "blue"),
+        [
+            new("Doanh thu theo phòng kinh doanh (tỷ VNĐ)", ["Doanh thu"], byUnit),
+            new("Tiến độ dự án theo giai đoạn", ["Đang triển khai", "Chậm", "Số ngày chậm (max)"], stages, "stages"),
+        ]);
+    }
+
+    private async Task<ReportSection> Projects(IReadOnlyList<ManualProject>? manual, IReadOnlyDictionary<string, LateNote> notes, CancellationToken ct)
     {
         var projects = await All((p, c) => queries.ListProjectsAsync(null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct);
         var late = await All((p, c) => queries.ListPlanItemsAsync(null, ProvisionalStatusRules.Overdue, null, null, p, SysDataQueries.MaxPageSize, null, null, c), ct);
         var maxLate = late.GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Max(r => r.Item.DaysOverdue));
         var payloads = (await Payloads(SysDatasets.Project, ct)).ToDictionary(r => r.Id, r => r.E);
         var sales = payloads.Values.Select(e => (Dept: Str(e, "PhongKinhDoanName") ?? NoSales, Value: Num(e, "SaleNoVAT"), Revenue: Num(e, "DoanhThuGhiNhan"))).ToList();
-        var revenue = sales.Sum(s => s.Revenue);
+        var sheet = FromSheet(manual);
         var overdue = projects.Where(p => p.Plan.State == "HasOverdue").OrderByDescending(p => maxLate.GetValueOrDefault(p.Id)).ToList();
         return new ReportSection("DỰ ÁN",
             [
                 new("Tổng số DA", projects.Count.ToString(Vi)),
                 new("Giá trị bán (chưa VAT)", Money(sales.Sum(s => s.Value)), "green"),
-                new("Doanh thu ghi nhận", revenue > 0 ? Money(revenue) : "SYS chưa có", "gray"),
+                sheet.Kpi,
                 new("Hoàn thành kế hoạch", projects.Count(p => p.Plan.State == ProvisionalStatusRules.Completed).ToString(Vi), "green"),
                 new("Đang thực hiện", projects.Count(p => p.Plan.State == "InProgress").ToString(Vi), "amber"),
                 new("DA có việc trễ", overdue.Count.ToString(Vi), "red"),
@@ -65,12 +107,15 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                 ("Có việc trễ", overdue.Count),
                 ("Khác / chưa có kế hoạch", projects.Count(p => p.Plan.State is not (ProvisionalStatusRules.Completed or "InProgress" or "HasOverdue")))),
              new("Giá trị bán theo phòng kinh doanh (tỷ VNĐ)", ["Giá trị bán"],
-                sales.GroupBy(s => s.Dept).Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(s => s.Value) / 1e9, 1)])).Where(r => r.Values[0] > 0).OrderByDescending(r => r.Values[0]).ToList())],
+                sales.GroupBy(s => s.Dept).Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(s => s.Value) / 1e9, 1)])).Where(r => r.Values[0] > 0).OrderByDescending(r => r.Values[0]).ToList()), .. sheet.Charts],
             [new("DỰ ÁN CHẬM TIẾN ĐỘ", ["STT", "MÃ DA", "TÊN DA", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
-                overdue.Select((p, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), p.Code ?? "", p.Name ?? "", p.QldaName ?? "", maxLate.GetValueOrDefault(p.Id).ToString(Vi), "", ""]).ToList())]);
+                overdue.Select((p, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), p.Code ?? "", p.Name ?? "", p.QldaName ?? "", maxLate.GetValueOrDefault(p.Id).ToString(Vi), Note(notes, p.Code).Cause, Note(notes, p.Code).Action]).ToList())]);
     }
 
-    private async Task<ReportSection> Solutions(int year, DateOnly today, CancellationToken ct)
+    private static LateNote Note(IReadOnlyDictionary<string, LateNote> notes, string? code) =>
+        code is not null && notes.TryGetValue(code, out var n) ? n : new LateNote("", "");
+
+    private async Task<ReportSection> Solutions(int year, DateOnly today, IReadOnlyDictionary<string, LateNote> notes, CancellationToken ct)
     {
         var marker = $"GP.{year}.";
         var all = (await All((p, c) => queries.ListSolutionsAsync(marker, null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct))
@@ -102,7 +147,7 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                     .Select(g => new ReportBarRow(g.Key, Enumerable.Range(0, 4).Select(i => (double)g.Count(s => Group(s) == i)).ToList()))
                     .OrderByDescending(r => r.Values.Sum()).ToList(), "stacked")],
             [new("GIẢI PHÁP CHẬM TIẾN ĐỘ", ["STT", "MÃ GP", "TÊN GP", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
-                late.Select((s, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), s.Code ?? "", s.Name ?? "", s.ReceiverName ?? "", (today.DayNumber - Due(s)!.Value.DayNumber).ToString(Vi), "", ""]).ToList())]);
+                late.Select((s, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), s.Code ?? "", s.Name ?? "", s.ReceiverName ?? "", (today.DayNumber - Due(s)!.Value.DayNumber).ToString(Vi), Note(notes, s.Code).Cause, Note(notes, s.Code).Action]).ToList())]);
     }
 
     private static ReportSection Requirements(IReadOnlyList<JsonElement> reqs, int year)

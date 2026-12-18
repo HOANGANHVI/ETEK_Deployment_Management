@@ -217,10 +217,10 @@ function Money({ label, text, color }: { label: string; text: string | undefined
 }
 
 /** Delayed list as in the workbook: at least seven rows so the two tables line up and causes can be typed in. */
-function Delayed({ t }: { t: ReportTable | undefined }) {
+function Delayed({ t, wide }: { t: ReportTable | undefined; wide?: boolean }) {
   if (!t) return null;
   const small: CSSProperties = { ...cell, fontSize: 10, padding: "3px 4px" };
-  const rows = [...t.rows, ...Array.from({ length: Math.max(0, 7 - t.rows.length) }, (_, i) => t.columns.map((_, j) => (j === 0 ? String(t.rows.length + i + 1) : "")))];
+  const rows = wide ? t.rows : [...t.rows, ...Array.from({ length: Math.max(0, 7 - t.rows.length) }, (_, i) => t.columns.map((_, j) => (j === 0 ? String(t.rows.length + i + 1) : "")))];
   const widths: Record<string, string> = { STT: "7%", "MÃ DA": "14%", "MÃ GP": "22%", PIC: "14%", "SỐ NGÀY TRỄ": "9%", "NGUYÊN NHÂN": "13%", "HÀNH ĐỘNG": "13%" };
   return (
     <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: FONT }}>
@@ -233,6 +233,25 @@ function Delayed({ t }: { t: ReportTable | undefined }) {
   );
 }
 
+/** Project stages as a row of arrows: how many projects are in each stage, how many are late and the longest delay. */
+function Stages({ chart }: { chart: ReportBars | undefined }) {
+  if (!chart) return null;
+  const head: CSSProperties = { fontSize: 12, fontWeight: 700, color: NAVY, textAlign: "center", padding: "5px 2px", background: "#dbe5f1", border: "1px solid #8ea9c1" };
+  const line = (label: string, i: number, color?: string) => (
+    <tr key={label}>
+      <td style={{ ...cell, fontSize: 10, padding: "3px 4px" }}>{label}</td>
+      {chart.rows.map((r) => <td key={r.label} align="center" style={{ ...cell, textAlign: "center", fontWeight: 700, color }}>{fmt(r.values[i]!)}</td>)}
+    </tr>
+  );
+  return (
+    <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: FONT }}>
+      <thead><tr><th colSpan={chart.rows.length + 1} style={{ ...GREEN_TITLE, textAlign: "left", paddingBottom: 4 }}>{chart.title}</th></tr>
+        <tr><th style={head} />{chart.rows.map((r) => <th key={r.label} style={head}>{r.label} ▶</th>)}</tr></thead>
+      <tbody>{line("Dự án đang triển khai", 0)}{line("Dự án chậm tiến độ", 1, "#e3120b")}{line("Số ngày chậm (max)", 2, "#e3120b")}</tbody>
+    </table>
+  );
+}
+
 /** Same arrangement as the "ONE PAGE RP" sheet: projects and solutions side by side, then requirements, then the department charts. */
 export function ReportBody({ report }: { report: OnePageReport }) {
   const [da, gp, yc] = report.sections;
@@ -241,6 +260,7 @@ export function ReportBody({ report }: { report: OnePageReport }) {
   const byDept = find(yc, "column");
   // share of each sales department's requirements that reached a quotation (series 4 of the department chart)
   const quoted = byDept?.rows.filter((r) => r.values[0]! > 0).map((r) => ({ label: r.label, value: Math.round((100 * (r.values[3] ?? 0)) / r.values[0]!) })) ?? [];
+  const extra = report.sections[3];
   const max = gp && value(gp, "Số ngày trễ max");
   return (
     <div style={{ fontFamily: FONT, color: "#111", background: "#fff", minWidth: 1100 }}>
@@ -299,19 +319,22 @@ export function ReportBody({ report }: { report: OnePageReport }) {
         <Boxes section={yc} labels={["Đã có GP", "Đã chốt GP", "Đã có BG", "Đã chốt BG"]} />
       </td></tr></tbody></table>}
 
+      {find(da, "stages") && <table style={LAYOUT}><tbody><tr><td style={PANEL}><Stages chart={find(da, "stages")} /></td></tr></tbody></table>}
+
       <table style={LAYOUT}><tbody>
         <tr>
-          <td width="50%" style={PANEL}><Columns chart={find(da, "column")} /></td>
-          <td width="50%" style={{ ...PANEL, textAlign: "center" }}>{da && <>
-            <div style={{ ...GREEN_TITLE, color: "#0070c0" }}>Doanh thu theo phòng kinh doanh</div>
-            <div style={{ fontSize: 14, color: "#7f7f7f", paddingTop: 110 }}>{value(da, "Doanh thu ghi nhận")}</div>
-          </>}</td>
+          <td width="50%" style={PANEL}><Columns chart={da?.charts.find((c) => c.kind !== "donut" && c.kind !== "stages" && !c.title.startsWith("Doanh thu"))} /></td>
+          <td width="50%" style={{ ...PANEL, textAlign: "center" }}>{da && (da.charts.find((c) => c.title.startsWith("Doanh thu"))
+            ? <Columns chart={da.charts.find((c) => c.title.startsWith("Doanh thu"))} />
+            : <><div style={{ ...GREEN_TITLE, color: "#0070c0" }}>Doanh thu theo phòng kinh doanh</div><div style={{ fontSize: 14, color: "#7f7f7f", paddingTop: 110 }}>{value(da, "Doanh thu ghi nhận")}</div></>)}</td>
         </tr>
         <tr>
           <td style={PANEL}><Columns chart={byDept} /></td>
           <td style={PANEL}><Columns chart={find(gp, "stacked")} /></td>
         </tr>
       </tbody></table>
+
+      {extra && extra.tables.map((t) => <div key={t.title} style={{ margin: "8px 8px 0" }}><Delayed t={t} wide /></div>)}
     </div>
   );
 }
@@ -362,6 +385,7 @@ export function SysReportPage() {
         <a className="btn" href={sysApi.onePageExcelUrl(year, receive)} download>Tải Excel</a>
       </>} />
       {copied && <p role="status" className="account-ok">{copied}</p>}
+      {r?.warnings?.map((w) => <p key={w} role="alert" className="error-text">{w}</p>)}
       {res.loading ? <LoadingState label="Đang lập báo cáo…" /> : res.error || !r ? <ErrorState message={res.error?.message ?? "Phản hồi báo cáo không đúng định dạng."} onRetry={res.reload} /> : (
         <>
           <details className="report-units">

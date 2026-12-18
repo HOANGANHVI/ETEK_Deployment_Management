@@ -37,6 +37,10 @@ services:
       # Default true = local Docker dev (matches appsettings.Development). Set false in .env for any shared/production run.
       Access__AllowAnonymousRead: ${Access__AllowAnonymousRead:-true}
       Admin__ApiKey: ${Admin__ApiKey:-}
+      Sheets__ProjectsUrl: ${Sheets__ProjectsUrl:-}
+      Sheets__LateUrl: ${Sheets__LateUrl:-}
+      Sheets__IssuesUrl: ${Sheets__IssuesUrl:-}
+      Sheets__AppsUrl: ${Sheets__AppsUrl:-}
     ports:
       - "${API_PORT:-8080}:8080"
     healthcheck:

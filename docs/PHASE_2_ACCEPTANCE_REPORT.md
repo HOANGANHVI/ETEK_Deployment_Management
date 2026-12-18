@@ -188,3 +188,8 @@ Chuỗi **SYS thật → PostgreSQL → API ETEK → giao diện chế độ SYS
 - Cách đếm (PROPOSED, chờ PO xác nhận): xem D-022 trong `documentation/docs/03_DECISION_LOG.md`.
 - Bổ sung: phễu YCKH 5 bước (có BG = `ListQuotation` khác rỗng; chốt BG = `IsChotBG` = 1; PROPOSED). Bước "Dự án" chưa làm vì dữ liệu đồng bộ không nối được yêu cầu 2026 sang dự án.
 - Ô doanh thu: PO chốt 2026-12-17 dùng tổng tiền thực thu trong năm; chờ API "Tiến độ thu tiền" của SYS.
+## 2026-12-18 — Báo cáo One Page: đúng phòng và nguồn Google Sheet (D-024)
+
+- Phạm vi YCKH: chỉ phòng CN và Dân sinh (2026: 120 yêu cầu trong dữ liệu đồng bộ). Doanh thu từ sheet = 37.891.739.774 VNĐ (khớp file 37,89 tỷ).
+- Sheet lỗi hoặc không tải được: hiện cảnh báo trên trang, dùng bản cũ nếu có. Backend 239 test, frontend 96 test đạt.
+- Còn thiếu: yêu cầu SYS không trả về (cần URL xuất Excel danh sách yêu cầu), chỉ tiêu năm, bảng đào tạo, nhóm nội bộ, bước "Dự án" của phễu.

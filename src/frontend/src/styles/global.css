@@ -208,6 +208,7 @@ tr.tree-parent td { font-weight: 600; background: rgb(0 0 0 / 2%); }
 .account-form input { padding: 8px 10px; border: 1px solid #d5dbe3; border-radius: 8px; font: inherit; }
 .account-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 .account-ok { color: #1f7a52; }
+.error-text { color: #b42318; }
 .account-bad { color: #b3362f; }
 
 .report-sheet { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; overflow-x: auto; }
