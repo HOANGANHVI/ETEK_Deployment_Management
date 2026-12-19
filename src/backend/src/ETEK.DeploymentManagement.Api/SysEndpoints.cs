@@ -48,6 +48,7 @@ public static class SysEndpoints
         });
 
         SysAccountEndpoints.Map(api, reads);
+        HrmEndpoints.Map(reads);
 
         var sys = reads.MapGroup("/sys");
         sys.MapGet("/projects", async (ISysDataQueries queries, [FromQuery(Name = "q")] string? search, int? page, int? pageSize, string? sort, string? dir, string? status, string? state, CancellationToken ct) =>

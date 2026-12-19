@@ -1,0 +1,147 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ETEK.DeploymentManagement.Application.Hrm;
+using ETEK.DeploymentManagement.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Xunit;
+
+namespace ETEK.DeploymentManagement.IntegrationTests;
+
+public class NameMatchingTests
+{
+    [Theory]
+    [InlineData("Vũ Hoàng Giang", "vu hoang giang")]
+    [InlineData("  VŨ   HOÀNG GIANG ", "vu hoang giang")]
+    [InlineData("Đặng Văn Đức", "dang van duc")]
+    [InlineData("Vũ Duy Khanh - P09", "vu duy khanh")]
+    [InlineData("Nguyễn Đức Tuấn", "nguyen duc tuan")]
+    [InlineData(null, "")]
+    [InlineData("   ", "")]
+    public void Names_are_normalized_without_diacritics_case_spacing_or_department_suffix(string? input, string expected) =>
+        Assert.Equal(expected, NameNormalizer.Normalize(input));
+
+    private static PersonRef P(string id, string? name) => new(id, name);
+
+    [Fact]
+    public void A_one_to_one_name_match_is_proposed()
+    {
+        var r = Assert.Single(HrmEmployeeMatcher.Match([P("h1", "Vũ Duy Khanh - P09")], [P("s1", "Vu Duy Khanh"), P("s2", "Khác")]));
+        Assert.Equal((LinkStatus.Proposed, "s1"), (r.Status, r.SysEmployeeId));
+    }
+
+    [Fact]
+    public void Two_SYS_people_with_the_same_name_are_ambiguous_and_never_linked_automatically()
+    {
+        var r = Assert.Single(HrmEmployeeMatcher.Match([P("h1", "Nguyễn Văn A")], [P("s1", "Nguyen Van A"), P("s2", "NGUYỄN VĂN A")]));
+        Assert.Equal(LinkStatus.Ambiguous, r.Status);
+        Assert.Null(r.SysEmployeeId);
+        Assert.Equal(["s1", "s2"], r.Candidates);
+    }
+
+    [Fact]
+    public void Two_HRM_people_with_the_same_name_are_ambiguous_even_when_SYS_has_one()
+    {
+        var res = HrmEmployeeMatcher.Match([P("h1", "Nguyễn Văn A"), P("h2", "Nguyen Van A")], [P("s1", "Nguyễn Văn A")]);
+        Assert.All(res, r => Assert.Equal((LinkStatus.Ambiguous, null as string), (r.Status, r.SysEmployeeId)));
+    }
+
+    [Fact]
+    public void No_name_or_no_match_is_unmatched()
+    {
+        var res = HrmEmployeeMatcher.Match([P("h1", null), P("h2", "Không Có")], [P("s1", "Nguyễn Văn A")]);
+        Assert.All(res, r => Assert.Equal(LinkStatus.Unmatched, r.Status));
+    }
+}
+
+public sealed class HrmLinkApiTests : IDisposable
+{
+    private readonly TestDb _db = new();
+    public void Dispose() => _db.Dispose();
+
+    private WebApplicationFactory<Program> Factory(bool anonymous = true) => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+    {
+        b.UseEnvironment("Testing");
+        b.UseSetting("Database:MigrateOnStartup", "false");
+        b.UseSetting("Access:AllowAnonymousRead", anonymous.ToString());
+        b.ConfigureServices(s => { s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext()); });
+    });
+
+    private void SeedSys()
+    {
+        using var c = _db.NewContext();
+        var t = new DateTime(2026, 12, 2, 3, 0, 0, DateTimeKind.Utc);
+        SysRecord E(string id, string name, string code) => new() { Dataset = "employee", SysId = id, PayloadHash = id, FirstSeenAt = t, LastSeenAt = t, LastChangedAt = t,
+            PayloadJson = $$"""{"EmployeeId":"{{id}}","EmployeeCode":"{{code}}","EmployeeName":"{{name}}"}""" };
+        c.SysRecords.AddRange(E("s-giang", "Vũ Hoàng Giang", "NV01121"), E("s-a1", "Nguyễn Văn A", "NV1"), E("s-a2", "Nguyễn Văn A", "NV2"));
+        c.SaveChanges();
+    }
+
+    private static HttpRequestMessage Post(string url, object? body = null)
+    {
+        var r = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body ?? new { }) };
+        r.Headers.Add("X-ETEK-UI", "1");
+        return r;
+    }
+
+    private static readonly object Hrm = new { employees = new[] { new { id = "1", name = "Vũ Hoàng Giang - P09" }, new { id = "2", name = "Nguyen Van A" }, new { id = "3", name = "Người Lạ" } } };
+
+    [Fact]
+    public async Task Propose_stores_matches_and_a_person_must_still_approve_them()
+    {
+        SeedSys(); using var f = Factory(); var http = f.CreateClient();
+        var s = await (await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((3, 1, 0, 1, 1), (s.GetProperty("total").GetInt32(), s.GetProperty("proposed").GetInt32(), s.GetProperty("approved").GetInt32(), s.GetProperty("ambiguous").GetInt32(), s.GetProperty("unmatched").GetInt32()));
+
+        var list = await http.GetFromJsonAsync<JsonElement>("/api/hrm/employee-links");
+        var g = list.GetProperty("items").EnumerateArray().First(i => i.GetProperty("hrmEmployeeId").GetString() == "1");
+        Assert.Equal(("Proposed", "s-giang", "NV01121"), (g.GetProperty("status").GetString(), g.GetProperty("sysEmployeeId").GetString(), g.GetProperty("sysCode").GetString()));
+
+        var ok = await http.SendAsync(Post("/api/hrm/employee-links/1/approve"));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("Approved", (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task An_ambiguous_row_needs_the_person_to_pick_a_real_SYS_employee()
+    {
+        SeedSys(); using var f = Factory(); var http = f.CreateClient();
+        await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm));
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(Post("/api/hrm/employee-links/2/approve"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(Post("/api/hrm/employee-links/2/approve", new { sysEmployeeId = "not-in-sys" }))).StatusCode);
+        var ok = await http.SendAsync(Post("/api/hrm/employee-links/2/approve", new { sysEmployeeId = "s-a2" }));
+        Assert.Equal("s-a2", (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sysEmployeeId").GetString());
+    }
+
+    [Fact]
+    public async Task A_new_proposal_never_overrides_a_decision_a_person_made()
+    {
+        SeedSys(); using var f = Factory(); var http = f.CreateClient();
+        await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm));
+        await http.SendAsync(Post("/api/hrm/employee-links/1/reject"));
+        var s = await (await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, s.GetProperty("rejected").GetInt32());
+        Assert.Equal(0, s.GetProperty("proposed").GetInt32());
+    }
+
+    [Fact]
+    public async Task Changes_need_the_UI_header_and_unknown_ids_are_404()
+    {
+        SeedSys(); using var f = Factory(); var http = f.CreateClient();
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync("/api/hrm/employee-links/propose", Hrm)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(Post("/api/hrm/employee-links/zzz/reject"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(Post("/api/hrm/employee-links/propose", new { employees = Array.Empty<object>() }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_a_signed_in_Department_Head_the_links_are_401()
+    {
+        using var f = Factory(anonymous: false); var http = f.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/hrm/employee-links")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm))).StatusCode);
+    }
+}

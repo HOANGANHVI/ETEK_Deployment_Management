@@ -62,6 +62,47 @@ namespace ETEK.DeploymentManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("audit_log", "app");
                 });
 
+            modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.HrmEmployeeLink", b =>
+                {
+                    b.Property<string>("HrmEmployeeId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("HrmName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("ProposedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SysEmployeeId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("HrmEmployeeId");
+
+                    b.HasIndex("SysEmployeeId");
+
+                    b.ToTable("hrm_employee_link", "app");
+                });
+
             modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.PlanItemSnapshot", b =>
                 {
                     b.Property<string>("ProjectId")

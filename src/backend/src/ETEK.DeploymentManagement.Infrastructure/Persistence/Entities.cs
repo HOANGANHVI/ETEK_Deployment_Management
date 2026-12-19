@@ -92,3 +92,20 @@ public sealed class SysCredential
     /// <summary>Rejected sign-ins since the last successful one; guards the SYS 5-attempt lockout.</summary>
     public int FailedAttempts { get; set; }
 }
+
+/// <summary>
+/// HRM employee ↔ SYS employee link (D-026). Local app data only; nothing is written to SYS or HRM.
+/// Linked by normalized name (exception approved 2026-12-19) and only used once a person has approved it.
+/// </summary>
+public sealed class HrmEmployeeLink
+{
+    public required string HrmEmployeeId { get; set; }
+    public string? HrmName { get; set; }
+    public string? SysEmployeeId { get; set; }
+    /// <summary>Proposed | Approved | Rejected | Ambiguous | Unmatched (see LinkStatus).</summary>
+    public required string Status { get; set; }
+    public string Method { get; set; } = "name";
+    public DateTime ProposedAt { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecidedBy { get; set; }
+}

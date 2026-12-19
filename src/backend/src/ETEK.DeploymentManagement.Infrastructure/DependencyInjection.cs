@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<SysSyncService>();
         services.AddScoped<ISysSyncService>(sp => sp.GetRequiredService<SysSyncService>());
         services.AddScoped<PageRefreshService>();
+        services.AddScoped<ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeLinkService>();
         services.AddOptions<SheetsOptions>().Bind(configuration.GetSection(SheetsOptions.SectionName));
         services.AddHttpClient("sheets");
         services.AddSingleton<ISheetSource, HttpSheetSource>();

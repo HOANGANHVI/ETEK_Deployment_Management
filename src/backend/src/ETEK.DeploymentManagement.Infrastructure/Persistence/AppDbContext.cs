@@ -11,6 +11,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<PlanItemSnapshot> PlanItemSnapshots => Set<PlanItemSnapshot>();
     public DbSet<SysCredential> SysCredentials => Set<SysCredential>();
+    public DbSet<HrmEmployeeLink> HrmEmployeeLinks => Set<HrmEmployeeLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,6 +45,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.Username).HasMaxLength(256);
             b.Property(x => x.PasswordCipher).HasMaxLength(2000);
             b.Property(x => x.RejectedMessage).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<HrmEmployeeLink>(b =>
+        {
+            b.ToTable("hrm_employee_link");
+            b.HasKey(x => x.HrmEmployeeId);
+            b.Property(x => x.HrmEmployeeId).HasMaxLength(64);
+            b.Property(x => x.HrmName).HasMaxLength(300);
+            b.Property(x => x.SysEmployeeId).HasMaxLength(64);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Method).HasMaxLength(16);
+            b.Property(x => x.DecidedBy).HasMaxLength(256);
+            b.Property(x => x.ProposedAt).HasConversion<UtcConverter>();
+            b.Property(x => x.DecidedAt).HasConversion<UtcNullableConverter>();
+            b.HasIndex(x => x.SysEmployeeId);
         });
         modelBuilder.Entity<PlanItemSnapshot>(b =>
         {
