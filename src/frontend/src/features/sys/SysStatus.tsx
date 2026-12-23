@@ -46,7 +46,7 @@ export function RuleNotice({ scope }: { scope: "plan" | "solution" | "project" |
           <li>Mục có Status = 4 (toàn bộ đều 0%, chưa rõ nghĩa) ⇒ <i>Không tính</i>, không bị xếp trễ hay xong.</li>
         </>}
         {(scope === "project" || scope === "all") && <li><b>Dự án:</b> suy ra từ các mục kế hoạch — có mục quá hạn ⇒ <i>Có việc quá hạn</i>; tất cả mục được tính đã xong ⇒ <i>Hoàn thành kế hoạch</i>; có tiến độ &gt; 0 ⇒ <i>Đang thực hiện</i>; còn lại <i>Chưa bắt đầu</i>; không có mục nào ⇒ <i>Chưa có kế hoạch</i>. Mục cha và mục con đều được đếm.</li>}
-        {(scope === "solution" || scope === "all") && <li><b>Giải pháp:</b> <i>Hoàn thành</i> khi SYS đã ghi ActualDueDate; chưa có ActualDueDate và PlanDueDate đã qua ⇒ <i>Quá hạn</i>. Status 6/7 (chú thích workflow: Hủy/Tạm dừng, chưa xác nhận) ⇒ <i>Không tính</i>.</li>}
+        {(scope === "solution" || scope === "all") && <li><b>Giải pháp:</b> <i>Hoàn thành</i> khi SYS đã ghi ActualDueDate, hoặc Status 4/5, hoặc yêu cầu khách hàng cha đã hoàn thành (SYS đôi khi bỏ trống ActualDueDate); chưa xong và PlanDueDate đã qua, tức chưa có ActualDueDate và PlanDueDate đã qua ⇒ <i>Quá hạn</i>. Status 6/7 (chú thích workflow: Hủy/Tạm dừng, chưa xác nhận) ⇒ <i>Không tính</i>.</li>}
         <li>Không dùng InternalStatus hay StatusLate của SYS để quyết định; mã trạng thái thô vẫn hiển thị bên cạnh. Số lượng việc trễ <b>không</b> dùng để đánh giá hay xếp hạng nhân viên.</li>
       </ul>
     </details>

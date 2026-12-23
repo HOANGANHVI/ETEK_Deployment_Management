@@ -20,6 +20,7 @@ export const SYS_NAV: { group: string; items: NavItem[] }[] = [
     { to: "/requirements", label: "Yêu cầu khách hàng", icon: "report" },
     { to: "/employees", label: "Nhân sự", icon: "users" },
     { to: "/assignees", label: "Tài khoản phụ trách mục KH", icon: "users" },
+    { to: "/hrm-links", label: "Ánh xạ nhân viên HRM", icon: "users" },
     { to: "/workload", label: "Workload", icon: "chart" },
     { to: "/tasks", label: "Theo dõi công việc", icon: "tasks" },
     { to: "/overdue", label: "Công việc quá hạn", icon: "alert" },

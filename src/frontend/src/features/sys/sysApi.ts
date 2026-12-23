@@ -111,6 +111,12 @@ const reportQuery = (year?: number, receive?: string[]) => {
   return q.size ? `?${q}` : "";
 };
 
+export type HrmLinkStatus = "Proposed" | "Approved" | "Rejected" | "Ambiguous" | "Unmatched";
+export interface HrmCandidate { id: string; name: string | null }
+export interface HrmLinkRow { hrmEmployeeId: string; hrmName: string | null; status: HrmLinkStatus; sysEmployeeId: string | null; sysName: string | null; sysCode: string | null; candidates: HrmCandidate[]; decidedAt: string | null; decidedBy: string | null }
+export interface HrmLinkSummary { total: number; proposed: number; approved: number; rejected: number; ambiguous: number; unmatched: number }
+export interface HrmLinkList { summary: HrmLinkSummary; items: HrmLinkRow[] }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -153,6 +159,10 @@ export const sysApi = {
   saveAccount: (username: string, password: string) => send<{ ok: boolean; error: string | null }>("PUT", "/api/sys-account", { username, password }),
   syncNow: () => send<SyncRun[]>("POST", "/api/sys/sync-now"),
   source: () => get<SourceStatus>("/api/source"),
+  hrmLinks: () => get<HrmLinkList>("/api/hrm/employee-links"),
+  hrmPropose: (employees: { id: string; name: string }[]) => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/propose", { employees }),
+  hrmApprove: (hrmId: string, sysEmployeeId?: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/approve`, { sysEmployeeId: sysEmployeeId ?? null }),
+  hrmReject: (hrmId: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/reject`),
   employees: (p: { q?: string; page?: number; pageSize?: number; dir?: string; roster?: boolean }) => get<Paged<EmployeeItem>>("/api/sys/employees", p),
   employee: (id: string) => get<EmployeeDetail>(`/api/sys/employees/${encodeURIComponent(id)}`),
   planAssignees: (p: { q?: string; page?: number; pageSize?: number; dir?: string }) => get<Paged<AssigneeItem>>("/api/sys/plan-assignees", p),

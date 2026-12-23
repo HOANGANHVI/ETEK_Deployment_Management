@@ -4,6 +4,7 @@ import { SysShell } from "./SysShell";
 import {
   SysAdminPage, SysOverviewPage, SysPartialPage, SysProjectDetailPage, SysProjectsPage, SysRequirementsPage, SysSolutionsPage, SysSolutionDetailPage, SysRequirementDetailPage, SysTasksPage, SysEmployeesPage, SysEmployeeDetailPage, SysAssigneesPage,
 } from "./SysPages";
+import { SysHrmLinksPage } from "./SysHrmLinks";
 import { SysReportPage } from "./SysReport";
 import { SysWorkloadDetailPage, SysWorkloadPage } from "./SysWorkload";
 
@@ -27,6 +28,7 @@ export function SysRoutes() {
         <Route path="workload" element={<SysWorkloadPage />} />
         <Route path="workload/:id" element={<SysWorkloadDetailPage />} />
         <Route path="reports" element={<SysReportPage />} />
+        <Route path="hrm-links" element={<SysHrmLinksPage />} />
         <Route path="notifications" element={<SysPartialPage module="notifications" />} />
         <Route path="administration" element={<SysAdminPage />} />
         <Route path="*" element={<><EmptyState title="Không tìm thấy trang" /><Link className="btn" to="/">Về tổng quan</Link></>} />

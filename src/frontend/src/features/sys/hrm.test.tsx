@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { SysRoutes } from "./SysApp";
+import { parseHrmList } from "./SysHrmLinks";
+import type { HrmLinkList, HrmLinkRow } from "./sysApi";
+
+const row = (o: Partial<HrmLinkRow>): HrmLinkRow => ({ hrmEmployeeId: "1", hrmName: "Vũ Hoàng Giang", status: "Proposed", sysEmployeeId: "s-giang", sysName: "Vũ Hoàng Giang", sysCode: "NV01121", candidates: [], decidedAt: null, decidedBy: null, ...o });
+const list = (items: HrmLinkRow[]): HrmLinkList => ({
+  summary: { total: items.length, proposed: items.filter((i) => i.status === "Proposed").length, approved: 0, rejected: 0, ambiguous: items.filter((i) => i.status === "Ambiguous").length, unmatched: 0 }, items,
+});
+
+let posts: { path: string; body: unknown; header: string | null }[];
+function mock(data: HrmLinkList) {
+  posts = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (init?.method === "POST") {
+      posts.push({ path: url.pathname, body: init.body ? JSON.parse(String(init.body)) : null, header: new Headers(init.headers).get("X-ETEK-UI") });
+      return new Response(JSON.stringify(row({ status: "Approved" })), { status: 200 });
+    }
+    if (url.pathname === "/api/hrm/employee-links") return new Response(JSON.stringify(data), { status: 200 });
+    return new Response(JSON.stringify([]), { status: 200 });   // source status etc.
+  }));
+}
+const open = () => render(<MemoryRouter initialEntries={["/hrm-links"]}><SysRoutes /></MemoryRouter>);
+
+beforeAll(() => {
+  (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.scrollTo = () => {};
+});
+beforeEach(() => { posts = []; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("HRM ↔ SYS employee links page", () => {
+  it("parses one person per line and counts the lines it cannot read instead of guessing", () => {
+    const r = parseHrmList("1610;Nguyễn Đức Tuấn\n1114\tPhan Quốc Huy\n\nkhông có id\n7,  Vũ Duy Khanh - P09 ");
+    expect(r.employees).toEqual([{ id: "1610", name: "Nguyễn Đức Tuấn" }, { id: "1114", name: "Phan Quốc Huy" }, { id: "7", name: "Vũ Duy Khanh - P09" }]);
+    expect(r.skipped).toBe(1);
+  });
+
+  it("shows the counts and approving a proposal posts to the local API only", async () => {
+    mock(list([row({})]));
+    open();
+    expect(await screen.findByText("Tổng nhân viên HRM")).toBeTruthy();
+    expect(await screen.findByText("NV01121", { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Duyệt" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.path).toBe("/api/hrm/employee-links/1/approve");
+    expect(posts[0]!.header).toBe("1");
+  });
+
+  it("an ambiguous row needs the person to choose which SYS employee, and that choice is what gets sent", async () => {
+    mock(list([row({ hrmEmployeeId: "2", hrmName: "Nguyễn Văn A", status: "Ambiguous", sysEmployeeId: null, sysName: null, sysCode: null,
+      candidates: [{ id: "s-a1", name: "Nguyễn Văn A" }, { id: "s-a2", name: "Nguyễn Văn A" }] })]));
+    open();
+    fireEvent.click(await screen.findByRole("tab", { name: /Trùng tên, cần chọn/ }));
+    const select = await screen.findByLabelText(/Chọn nhân viên SYS/);
+    fireEvent.change(select, { target: { value: "s-a2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Duyệt người này" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.path).toBe("/api/hrm/employee-links/2/approve");
+    expect(posts[0]!.body).toEqual({ sysEmployeeId: "s-a2" });
+  });
+
+  it("shows an empty state that tells where to start when nothing was imported", async () => {
+    mock(list([]));
+    open();
+    expect(await screen.findByText("Chưa có nhân viên HRM nào")).toBeTruthy();
+  });
+});

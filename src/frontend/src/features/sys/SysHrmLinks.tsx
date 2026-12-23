@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Badge, Card, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader, Tabs } from "../../shared/components/ui";
+import { CodeDonut } from "./SysCharts";
+import { instantVn, sysApi, useAsync, type HrmLinkRow, type HrmLinkStatus } from "./sysApi";
+
+type Tone = "green" | "red" | "amber" | "blue" | "gray";
+const STATUS: Record<HrmLinkStatus, { label: string; tone: Tone }> = {
+  Proposed: { label: "Chờ duyệt", tone: "amber" },
+  Approved: { label: "Đã duyệt", tone: "green" },
+  Ambiguous: { label: "Trùng tên, cần chọn", tone: "blue" },
+  Unmatched: { label: "Chưa nối", tone: "gray" },
+  Rejected: { label: "Đã từ chối", tone: "red" },
+};
+const ORDER: HrmLinkStatus[] = ["Proposed", "Ambiguous", "Approved", "Unmatched", "Rejected"];
+
+/** One person per line: "ID<tab|;|,|>Họ tên". Lines that do not fit are counted, never guessed. */
+export function parseHrmList(text: string): { employees: { id: string; name: string }[]; skipped: number } {
+  const employees: { id: string; name: string }[] = [];
+  let skipped = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = /^([^\t;,|]+)[\t;,|]\s*(.+)$/.exec(line);
+    if (!m) { skipped++; continue; }
+    employees.push({ id: m[1]!.trim(), name: m[2]!.trim() });
+  }
+  return { employees, skipped };
+}
+
+function ImportCard({ onDone }: { onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const parsed = parseHrmList(text);
+
+  async function submit() {
+    setBusy(true); setMessage(null);
+    try {
+      const s = await sysApi.hrmPropose(parsed.employees);
+      setMessage({ ok: true, text: `Đã đối chiếu ${parsed.employees.length} người: ${s.proposed} chờ duyệt, ${s.ambiguous} trùng tên, ${s.unmatched} chưa nối.` });
+      setText(""); onDone();
+    } catch (e) { setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Card title="Nhập danh sách nhân viên HRM" subtitle="Mỗi dòng: ID HRM, dấu tab / ; / , rồi họ tên">
+      <textarea className="hrm-input" rows={6} value={text} onChange={(e) => setText(e.target.value)} aria-label="Danh sách nhân viên HRM" placeholder={"1610;Nguyễn Đức Tuấn\n1114;Phan Quốc Huy"} />
+      <div className="account-actions">
+        <button type="button" className="btn primary" disabled={busy || parsed.employees.length === 0} onClick={() => void submit()}>
+          {busy ? "Đang đối chiếu…" : `Đối chiếu ${parsed.employees.length} người với SYS`}
+        </button>
+        {parsed.skipped > 0 && <span className="muted">{parsed.skipped} dòng không đúng định dạng sẽ bị bỏ qua</span>}
+      </div>
+      {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
+    </Card>
+  );
+}
+
+function Row({ row, onChanged }: { row: HrmLinkRow; onChanged: () => void }) {
+  const [pick, setPick] = useState(row.candidates[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const st = STATUS[row.status];
+
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true); setError(null);
+    try { await fn(); onChanged(); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <tr>
+      <td><code>{row.hrmEmployeeId}</code></td>
+      <td>{row.hrmName ?? "(chưa có tên)"}</td>
+      <td><Badge tone={st.tone}>{st.label}</Badge></td>
+      <td>
+        {row.sysEmployeeId
+          ? <><Link className="ent-link" to={"/employees/" + encodeURIComponent(row.sysEmployeeId)}>{row.sysName ?? row.sysEmployeeId}</Link> {row.sysCode && <span className="muted">({row.sysCode})</span>}</>
+          : row.status === "Ambiguous"
+            ? <select aria-label={`Chọn nhân viên SYS cho ${row.hrmName ?? row.hrmEmployeeId}`} value={pick} onChange={(e) => setPick(e.target.value)}>
+                {row.candidates.map((c) => <option key={c.id} value={c.id}>{c.name ?? c.id} · {c.id.slice(0, 8)}…</option>)}
+              </select>
+            : "—"}
+      </td>
+      <td className="muted">{row.decidedAt ? `${row.decidedBy ?? ""} · ${instantVn(row.decidedAt)}` : "—"}</td>
+      <td>
+        {row.status === "Proposed" && <>
+          <button className="btn primary" disabled={busy} onClick={() => void act(() => sysApi.hrmApprove(row.hrmEmployeeId))}>Duyệt</button>{" "}
+          <button className="btn" disabled={busy} onClick={() => void act(() => sysApi.hrmReject(row.hrmEmployeeId))}>Từ chối</button>
+        </>}
+        {row.status === "Ambiguous" && <>
+          <button className="btn primary" disabled={busy || !pick} onClick={() => void act(() => sysApi.hrmApprove(row.hrmEmployeeId, pick))}>Duyệt người này</button>{" "}
+          <button className="btn" disabled={busy} onClick={() => void act(() => sysApi.hrmReject(row.hrmEmployeeId))}>Từ chối</button>
+        </>}
+        {row.status === "Approved" && <button className="btn" disabled={busy} onClick={() => void act(() => sysApi.hrmReject(row.hrmEmployeeId))}>Hủy liên kết</button>}
+        {error && <div className="account-bad">{error}</div>}
+      </td>
+    </tr>
+  );
+}
+
+export function SysHrmLinksPage() {
+  const res = useAsync(sysApi.hrmLinks, []);
+  const [tab, setTab] = useState<"all" | HrmLinkStatus>("Proposed");
+
+  if (res.loading) return <LoadingState label="Đang tải từ ETEK Backend…" />;
+  if (res.error) return <ErrorState message={res.error.message} onRetry={res.reload} />;
+  const { summary: s, items } = res.data!;
+  const shown = tab === "all" ? items : items.filter((i) => i.status === tab);
+  const donut = ORDER.map((k) => ({ key: STATUS[k].label, count: s[k.toLowerCase() as keyof typeof s] as number })).filter((d) => d.count > 0);
+
+  return (
+    <>
+      <PageHeader title="Ánh xạ nhân viên HRM ↔ SYS" description="Chỉ lưu trong ETEK Deployment Management; không ghi gì vào SYS hay HRM. Nối theo họ tên đã chuẩn hóa, chỉ đề xuất khi khớp đúng một người mỗi bên; bạn duyệt thì mới có hiệu lực." />
+      <div className="kpi-row">
+        <KpiCard label="Tổng nhân viên HRM" value={s.total} />
+        <KpiCard label="Chờ duyệt" value={s.proposed} tone={s.proposed ? "amber" : undefined} />
+        <KpiCard label="Trùng tên, cần chọn" value={s.ambiguous} tone={s.ambiguous ? "blue" : undefined} />
+        <KpiCard label="Đã duyệt" value={s.approved} tone="green" />
+        <KpiCard label="Chưa nối" value={s.unmatched} />
+        <KpiCard label="Đã từ chối" value={s.rejected} />
+      </div>
+      <div className="grid-2">
+        <CodeDonut title="Trạng thái ánh xạ" subtitle="Theo số nhân viên HRM đã nhập" data={donut} />
+        <ImportCard onDone={res.reload} />
+      </div>
+      <Card title="Danh sách ánh xạ">
+        <Tabs value={tab} onChange={setTab} tabs={[
+          ...ORDER.map((k) => ({ id: k as "all" | HrmLinkStatus, label: STATUS[k].label, count: s[k.toLowerCase() as keyof typeof s] as number })),
+          { id: "all" as const, label: "Tất cả", count: s.total },
+        ]} />
+        {shown.length === 0
+          ? <EmptyState title={items.length === 0 ? "Chưa có nhân viên HRM nào" : "Không có dòng nào ở mục này"} hint={items.length === 0 ? "Nhập danh sách nhân viên HRM ở khung bên trên để đối chiếu với SYS." : undefined} />
+          : <div className="table-wrap"><table className="table">
+              <thead><tr><th>ID HRM</th><th>Họ tên HRM</th><th>Trạng thái</th><th>Nhân viên SYS</th><th>Người duyệt</th><th></th></tr></thead>
+              <tbody>{shown.map((r) => <Row key={r.hrmEmployeeId + r.status + (r.sysEmployeeId ?? "")} row={r} onChanged={res.reload} />)}</tbody>
+            </table></div>}
+      </Card>
+    </>
+  );
+}
