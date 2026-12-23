@@ -22,7 +22,7 @@ Kết quả hiện tại: Hoàn thành 671 · Quá hạn 286 · Còn hạn 201 �
 ## 2. Giải pháp
 | Tình trạng | Điều kiện |
 |---|---|
-| **Hoàn thành** | SYS đã ghi `ActualDueDate`, hoặc yêu cầu khách hàng cha có `Status` = 2 (nhãn "Đã hoàn thành" trên SYS, PO xác nhận 2026-12-18; D-025). `StatusLate` luôn `false` ở mọi giải pháp nên không dùng |
+| **Hoàn thành** | SYS đã ghi `ActualDueDate`, hoặc `Status` = 4/5 (SYS đôi khi bỏ trống `ActualDueDate`: 46/49 và 46/47 giải pháp Status 4/5 có ngày; KTCN.GP.2026.1770 PO xác nhận đã xong 2026-12-23), hoặc yêu cầu khách hàng cha có `Status` = 2 (nhãn "Đã hoàn thành" trên SYS, PO xác nhận 2026-12-18; D-025). `StatusLate` luôn `false` ở mọi giải pháp nên không dùng |
 | **Quá hạn** | chưa có `ActualDueDate` và `PlanDueDate` đã qua |
 | **Đến hạn hôm nay / Còn hạn / Chưa có ngày hạn** | như trên |
 | **Không tính** | `Status` 6 hoặc 7 (chú thích workflow: Hủy/Tạm dừng – **chưa xác nhận**) |

@@ -35,6 +35,9 @@ public static class ProvisionalStatusRules
         // D-025: the parent customer requirement is "Đã hoàn thành" in SYS (requirement Status 2, confirmed by the SYS badge) -> its solution is not late,
         // even when SYS left ActualDueDate empty (KTCN.GP.2025.1122 / YC.4652).
         if (requirementDone) return (Completed, 0);
+        // D-025: Status 4/5 = finished in SYS. 46/49 (Status 4) and 46/47 (Status 5) carry ActualDueDate; the few without it have a requirement with
+        // RealFinishDate (e.g. KTCN.GP.2026.1770, confirmed finished by the PO 2026-12-23). Status 3 (no finish date) stays late.
+        if (status is "4" or "5") return (Completed, 0);
         return Map(DueStateCalculator.Evaluate(Date(planDue), !string.IsNullOrWhiteSpace(actualDue), now));
     }
 

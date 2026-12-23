@@ -66,6 +66,12 @@ public class StatusRulesTests
     [Fact] public void Solution_whose_requirement_is_done_in_SYS_is_completed_even_without_actual_date() =>
         Assert.Equal((R.Completed, 0), R.Solution("5", "2025-05-20T00:00:00", null, Now, requirementDone: true));
 
+    [Theory]
+    [InlineData("4")]
+    [InlineData("5")]
+    public void Solution_status_4_and_5_are_completed_even_when_SYS_left_ActualDueDate_empty(string status) =>
+        Assert.Equal((R.Completed, 0), R.Solution(status, "2026-07-31T00:00:00", null, Now));
+
     [Fact] public void Solution_with_future_plan_is_not_due() => Assert.Equal((R.NotDue, 0), R.Solution("1", "2027-01-01T00:00:00", null, Now));
     [Fact] public void Solution_without_plan_date_is_unknown() => Assert.Equal((R.Unknown, 0), R.Solution("1", null, null, Now));
 
