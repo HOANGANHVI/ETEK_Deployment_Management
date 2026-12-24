@@ -53,6 +53,27 @@ describe("HRM ↔ SYS employee links page", () => {
     expect(posts.map((p) => p.path)).toEqual(["/api/hrm/employee-links/import-from-hrm"]);
   });
 
+  it("a pasted HRM token is sent once to the local API and the box is cleared", async () => {
+    mock(list([]));
+    const base = globalThis.fetch;
+    const status = { configured: true, source: "none", updatedAt: null, rejected: false, canSave: true };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === "/api/hrm/token") {
+        if (init?.method === "PUT") { posts.push({ path, body: JSON.parse(String(init.body)), header: new Headers(init.headers).get("X-ETEK-UI") }); }
+        return new Response(JSON.stringify(status), { status: 200 });
+      }
+      return base(input, init);
+    }));
+    open();
+    const box = (await screen.findByLabelText("Token HRM")) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "abc.def.ghi-123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu token" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ path: "/api/hrm/token", body: { token: "abc.def.ghi-123456" }, header: "1" });
+    await waitFor(() => expect(box.value).toBe(""));
+  });
+
   it("shows the counts and approving a proposal posts to the local API only", async () => {
     mock(list([row({})]));
     open();

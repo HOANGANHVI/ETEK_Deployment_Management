@@ -96,6 +96,7 @@ export interface PeopleSummary {
 }
 export interface AssigneeSummary { accounts: number; assignments: number; accountsWithOverdue: number; assignmentsByState: SummaryBucket[]; accountsByItemCount: SummaryBucket[] }
 
+export interface HrmTokenStatus { configured: boolean; source: "app" | "env" | "none"; updatedAt: string | null; rejected: boolean; canSave: boolean }
 export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
 export interface RefreshResult { changed: boolean; error: string | null }
 
@@ -161,6 +162,8 @@ export const sysApi = {
   source: () => get<SourceStatus>("/api/source"),
   hrmLinks: () => get<HrmLinkList>("/api/hrm/employee-links"),
   hrmPropose: (employees: { id: string; name: string }[]) => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/propose", { employees }),
+  hrmToken: () => get<HrmTokenStatus>("/api/hrm/token"),
+  hrmSaveToken: (token: string) => send<HrmTokenStatus>("PUT", "/api/hrm/token", { token }),
   hrmImport: () => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/import-from-hrm"),
   hrmApprove: (hrmId: string, sysEmployeeId?: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/approve`, { sysEmployeeId: sysEmployeeId ?? null }),
   hrmReject: (hrmId: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/reject`),

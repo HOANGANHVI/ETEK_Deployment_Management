@@ -7,6 +7,7 @@ import {
   ApiError, DATASET_LABEL, instantVn, sysApi, sysDate, useAsync,
   type AssigneeItem, type EmployeeItem, type Paged, type PlanItem, type PlanItemRow, type ProjectItem, type RequirementItem, type SolutionItem, type SummaryBucket, type SyncRun, type ProjectMembers } from "./sysApi";
 import { lastSync, useSource } from "./SysShell";
+import { HrmTokenCard } from "./SysHrmLinks";
 import { SummaryCharts, EmployeeTimelineChart } from "./SysCharts";
 import { AssigneesStats, EmployeeDetailStats, EmployeesStats, ProjectDetailStats, ProjectsStats, RelatedStats, RequirementDetailStats, RequirementsStats, SolutionDetailStats, SolutionsStats, SyncStats, TasksStats } from "./SysStats";
 import { ITEM_STATES, ITEM_STATE_ORDER, PROJECT_STATES, PROJECT_STATE_ORDER, StateBadge } from "./SysStatus";
@@ -486,6 +487,7 @@ export function SysAdminPage() {
       <PageHeader title="Đồng bộ & Quản trị" description="Tài khoản SYS và lịch sử đồng bộ." />
       <SyncStats source={src.data ?? null} runs={runs.data ?? null} />
       <SysAccountCard onSynced={reloadAll} />
+      <HrmTokenCard />
       <Card title="Lịch sử đồng bộ (50 lần gần nhất)" className="flush-card">
         {runs.loading ? <LoadingState label="Đang tải…" /> : runs.error ? <Problem error={runs.error} retry={runs.reload} /> : <RunsTable runs={runs.data!} />}
       </Card>

@@ -28,6 +28,45 @@ export function parseHrmList(text: string): { employees: { id: string; name: str
   return { employees, skipped };
 }
 
+/** HRM login has a captcha, so a person pastes the session token here. It is sent once, stored encrypted and never shown again. */
+export function HrmTokenCard({ onSaved }: { onSaved?: () => void }) {
+  const status = useAsync(sysApi.hrmToken, []);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const d = status.data;
+
+  async function save() {
+    setBusy(true); setMessage(null);
+    try {
+      await sysApi.hrmSaveToken(token);
+      setToken(""); setMessage({ ok: true, text: "Đã lưu token. Bấm \"Đọc từ HRM\" để dùng." });
+      status.reload(); onSaved?.();
+    } catch (e) {
+      const bad = e instanceof ApiError && e.status === 400;
+      setMessage({ ok: false, text: bad ? "Token không hợp lệ (trống, có khoảng trắng bên trong hoặc quá dài)." : e instanceof Error ? e.message : String(e) });
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Card title="Token đăng nhập HRM" subtitle="Dán access_token lấy từ trình duyệt đang đăng nhập HRM">
+      <form className="account-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label>Token HRM<input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" aria-label="Token HRM" placeholder={d?.source === "app" ? "Đã lưu (dán để đổi)" : ""} /></label>
+        <div className="account-actions">
+          <button type="submit" className="btn primary" disabled={busy || token.trim().length === 0 || d?.canSave === false}>{busy ? "Đang lưu…" : "Lưu token"}</button>
+          {d && <span className={d.rejected ? "account-bad" : "muted"}>
+            {d.rejected ? "HRM đã từ chối token này (hết hạn?). Dán token mới."
+              : d.source === "app" ? `Đã lưu${d.updatedAt ? ` lúc ${instantVn(d.updatedAt)}` : ""}`
+              : d.source === "env" ? "Đang dùng token trong .env" : "Chưa có token"}
+          </span>}
+        </div>
+      </form>
+      {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
+      {d && !d.canSave && <p className="account-bad">Máy chủ chưa cấu hình cơ sở dữ liệu nên chưa lưu được.</p>}
+    </Card>
+  );
+}
+
 function ImportCard({ onDone }: { onDone: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,8 +81,8 @@ function ImportCard({ onDone }: { onDone: () => void }) {
       onDone();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      const why = status === 409 ? "Chưa cấu hình HrmIntegration__BaseUrl / HrmIntegration__Token trong .env."
-        : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới vào .env rồi khởi động lại api."
+      const why = status === 409 ? "Chưa có token HRM. Dán token ở khung 'Token đăng nhập HRM' bên cạnh."
+        : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới ở khung 'Token đăng nhập HRM'."
         : e instanceof Error ? e.message : String(e);
       setMessage({ ok: false, text: why });
     } finally { setBusy(false); }
@@ -63,7 +102,7 @@ function ImportCard({ onDone }: { onDone: () => void }) {
     <Card title="Nhập danh sách nhân viên HRM" subtitle="Mỗi dòng: ID HRM, dấu tab / ; / , rồi họ tên">
       <textarea className="hrm-input" rows={6} value={text} onChange={(e) => setText(e.target.value)} aria-label="Danh sách nhân viên HRM" placeholder={"1610;Nguyễn Đức Tuấn\n1114;Phan Quốc Huy"} />
       <div className="account-actions">
-        <button type="button" className="btn" disabled={busy} onClick={() => void fromHrm()}>Đọc từ HRM (token trong .env)</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void fromHrm()}>Đọc từ HRM</button>
         <button type="button" className="btn primary" disabled={busy || parsed.employees.length === 0} onClick={() => void submit()}>
           {busy ? "Đang đối chiếu…" : `Đối chiếu ${parsed.employees.length} người với SYS`}
         </button>
@@ -139,6 +178,7 @@ export function SysHrmLinksPage() {
         <KpiCard label="Chưa nối" value={s.unmatched} />
         <KpiCard label="Đã từ chối" value={s.rejected} />
       </div>
+      <HrmTokenCard />
       <div className="grid-2">
         <CodeDonut title="Trạng thái ánh xạ" subtitle="Theo số nhân viên HRM đã nhập" data={donut} />
         <ImportCard onDone={res.reload} />

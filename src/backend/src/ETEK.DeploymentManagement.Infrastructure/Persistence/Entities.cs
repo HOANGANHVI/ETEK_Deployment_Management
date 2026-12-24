@@ -80,6 +80,16 @@ public sealed class AuditLogEntry
     public string? Detail { get; set; }
 }
 
+/// <summary>The HRM session token pasted in the app (single row). Encrypted like the SYS password; never returned by any API.</summary>
+public sealed class HrmToken
+{
+    public int Id { get; set; } = 1;
+    public required string TokenCipher { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    /// <summary>Set once HRM refused this token; no further request is made with it until a new token is saved.</summary>
+    public DateTime? RejectedAt { get; set; }
+}
+
 /// <summary>The SYS sign-in saved from the app (single row). The password is encrypted and never returned by any API.</summary>
 public sealed class SysCredential
 {

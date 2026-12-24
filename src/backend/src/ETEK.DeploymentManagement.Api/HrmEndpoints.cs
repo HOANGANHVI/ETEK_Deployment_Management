@@ -7,6 +7,10 @@ namespace ETEK.DeploymentManagement.Api;
 public sealed record HrmEmployeeInput(string? Id, string? Name);
 public sealed record HrmProposeInput(IReadOnlyList<HrmEmployeeInput>? Employees);
 public sealed record HrmDecisionInput(string? SysEmployeeId);
+public sealed record HrmTokenInput(string? Token)
+{
+    public override string ToString() => "HrmTokenInput";   // never prints the token
+}
 
 /// <summary>
 /// HRM ↔ SYS employee links (D-026). Local app data only: nothing here calls SYS or HRM, and nothing writes to either.
@@ -19,6 +23,17 @@ public static class HrmEndpoints
 
     public static void Map(RouteGroupBuilder reads)
     {
+        reads.MapGet("/hrm/token", async (HrmEmployeeClient hrm, CancellationToken ct) => Results.Ok(await hrm.StatusAsync(ct)));
+        reads.MapPut("/hrm/token", async (HttpContext ctx, HrmTokenInput input, HrmEmployeeClient hrm, IAuditLog audit, CancellationToken ct) =>
+        {
+            if (!ctx.Request.Headers.ContainsKey(SysAccountEndpoints.UiHeader)) return Results.BadRequest(new { error = "MissingHeader" });
+            if (HrmEmployeeClient.Normalize(input.Token) is null) return Results.BadRequest(new { error = "InvalidToken" });
+            try { await hrm.SaveTokenAsync(input.Token!, ct); }
+            catch (InvalidOperationException) { return Results.Json(new { error = "CannotStore" }, statusCode: StatusCodes.Status409Conflict); }
+            await audit.RecordAsync(Actor(ctx), "hrm.token.save", "hrm", "ok", null, ct);   // the value is never recorded
+            return Results.Ok(await hrm.StatusAsync(ct));
+        });
+
         var g = reads.MapGroup("/hrm/employee-links");
         g.MapGet("", async (HrmEmployeeLinkService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
 

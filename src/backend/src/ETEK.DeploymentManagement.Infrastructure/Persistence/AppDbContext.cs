@@ -11,6 +11,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<PlanItemSnapshot> PlanItemSnapshots => Set<PlanItemSnapshot>();
     public DbSet<SysCredential> SysCredentials => Set<SysCredential>();
+    public DbSet<HrmToken> HrmTokens => Set<HrmToken>();
     public DbSet<HrmEmployeeLink> HrmEmployeeLinks => Set<HrmEmployeeLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -36,6 +37,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.PayloadHash).HasMaxLength(64);
             b.HasIndex(x => new { x.SysRecordId, x.CapturedAt });
             b.HasOne<SysRecord>().WithMany().HasForeignKey(x => x.SysRecordId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<HrmToken>(b =>
+        {
+            b.ToTable("hrm_token");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.TokenCipher).HasMaxLength(8000);
         });
         modelBuilder.Entity<SysCredential>(b =>
         {

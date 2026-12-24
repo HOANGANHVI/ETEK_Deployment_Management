@@ -103,6 +103,27 @@ namespace ETEK.DeploymentManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("hrm_employee_link", "app");
                 });
 
+            modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.HrmToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenCipher")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("hrm_token", "app");
+                });
+
             modelBuilder.Entity("ETEK.DeploymentManagement.Infrastructure.Persistence.PlanItemSnapshot", b =>
                 {
                     b.Property<string>("ProjectId")

@@ -157,6 +157,7 @@ public sealed class HrmLinkApiTests : IDisposable
             b.UseEnvironment("Testing");
             b.UseSetting("Database:MigrateOnStartup", "false");
             b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("Credentials:Key", "test-key-for-hrm-token");
             b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test");
             b.UseSetting("HrmIntegration:Token", token);
             b.ConfigureServices(s =>
@@ -203,5 +204,48 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
         Assert.Equal("TokenRejected", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
         Assert.Equal(1, calls);
+    }
+
+    private static HttpRequestMessage Put(string url, object body)
+    {
+        var r = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body) };
+        r.Headers.Add("X-ETEK-UI", "1");
+        return r;
+    }
+
+    [Fact]
+    public async Task A_token_pasted_in_the_app_is_stored_encrypted_used_and_never_returned()
+    {
+        SeedSys(); var auth = new List<string?>();
+        using var f = WithHrm(HttpStatusCode.OK, "{\"data\":[{\"id\":1,\"fullname\":\"Vũ Hoàng Giang\"}]}", r => auth.Add(r.Headers.Authorization?.Parameter), token: "");
+        var http = f.CreateClient();
+        Assert.Equal(HttpStatusCode.Conflict, (await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"))).StatusCode);
+
+        var save = await http.SendAsync(Put("/api/hrm/token", new { token = "secret-token value-123" }));
+        Assert.Equal(HttpStatusCode.BadRequest, save.StatusCode);          // spaces inside are refused
+        save = await http.SendAsync(Put("/api/hrm/token", new { token = "Bearer secret-token-value-123" }));
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var body = await save.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("secret-token-value", body);
+        Assert.Contains("\"source\":\"app\"", body);
+
+        using (var c = _db.NewContext()) Assert.DoesNotContain("secret-token-value", c.HrmTokens.Single().TokenCipher);
+        Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"))).StatusCode);
+        Assert.Equal("secret-token-value-123", Assert.Single(auth));
+        Assert.DoesNotContain("secret-token-value", await http.GetStringAsync("/api/hrm/token"));
+    }
+
+    [Fact]
+    public async Task Once_HRM_refuses_a_saved_token_it_is_not_sent_again_until_a_new_one_is_saved()
+    {
+        SeedSys(); var calls = 0;
+        using var f = WithHrm(HttpStatusCode.Unauthorized, "{}", _ => calls++, token: ""); var http = f.CreateClient();
+        await http.SendAsync(Put("/api/hrm/token", new { token = "expired-token-value-1" }));
+        Assert.Equal(HttpStatusCode.BadGateway, (await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadGateway, (await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"))).StatusCode);
+        Assert.Equal(1, calls);                                              // the second click made no request
+        Assert.Contains("\"rejected\":true", await http.GetStringAsync("/api/hrm/token"));
+        await http.SendAsync(Put("/api/hrm/token", new { token = "fresh-token-value-22" }));
+        Assert.Contains("\"rejected\":false", await http.GetStringAsync("/api/hrm/token"));
     }
 }
