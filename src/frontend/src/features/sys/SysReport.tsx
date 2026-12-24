@@ -119,9 +119,9 @@ function lineImage(points: { label: string; value: number }[]) {
  * the figure inside, and "Bước n" with its name on the right behind a thin leader line. Drawn to PNG so it survives copy to Word/Outlook.
  */
 function stepFunnelImage(chart: ReportBars, show: (v: number) => string, totalText: string, solutions?: ReportBars) {
-  const width = solutions ? 880 : 640, block = 38, gap = 3, top = solutions ? 30 : 8, n = chart.rows.length, height = top + n * (block + gap) + 30;
-  const centre = 180, widest = 340, labelX = 390;
-  const solX = 560, solMax = Math.max(1, ...(solutions?.rows.map((r) => r.values.reduce((a, b) => a + b, 0)) ?? [1]));
+  const width = solutions ? 720 : 460, block = 38, gap = 3, top = solutions ? 30 : 8, n = chart.rows.length, height = top + n * (block + gap) + 30;
+  const centre = solutions ? 150 : 130, widest = solutions ? 280 : 250, labelX = solutions ? 320 : 280;
+  const solX = 520, solMax = Math.max(1, ...(solutions?.rows.map((r) => r.values.reduce((a, b) => a + b, 0)) ?? [1]));
   const max = Math.max(1, ...chart.rows.map((r) => r.values[0]!));
   return draw(width, height, (g) => {
     chart.rows.forEach((r, i) => {
@@ -163,7 +163,7 @@ function stepFunnelImage(chart: ReportBars, show: (v: number) => string, totalTe
     });
     if (solutions) {
       g.textAlign = "left";
-      let lx = solX; g.font = "10px " + FONT;
+      let lx = labelX; g.font = "10px " + FONT;
       solutions.series.forEach((name, k) => { g.fillStyle = STACKED[k]!; g.fillRect(lx, 6, 9, 9); g.fillStyle = "#333"; g.fillText(name, lx + 12, 11); lx += g.measureText(name).width + 22; });
     }
     g.textAlign = "center"; g.fillStyle = "#0070c0"; g.font = "bold 13px " + FONT;
@@ -245,7 +245,7 @@ function StepFunnel({ chart, money, exactTotal, solutions }: { chart: ReportBars
   const totalText = money ? `Tổng giá trị: ${exactTotal ? exactTotal + " tỷ" : show(total)}` : `Tổng số lượng: ${fmt(total)} YCKH`;
   return (
     <div style={{ textAlign: "center" }}>
-      {picture(stepFunnelImage(chart, show, totalText, solutions), chart.title, solutions ? 880 : 640,
+      {picture(stepFunnelImage(chart, show, totalText, solutions), chart.title, solutions ? 720 : 460,
         <table><tbody>{chart.rows.map((r, i) => <tr key={r.label}><td style={cell}>{r.label}</td><td style={cell}>{show(r.values[0]!)}</td>{solutions && <td style={cell}>{solutions.series.map((name, k) => `${name}: ${solutions.rows[i]?.values[k] ?? 0}`).join(" · ")}</td>}</tr>)}<tr><td style={cell} colSpan={2}><b>{totalText}</b></td></tr></tbody></table>)}
     </div>
   );
@@ -339,16 +339,16 @@ function ValueFunnel({ section }: { section: ReportSection }) {
   const money = section.charts.find((c) => c.kind === "funnel" && c.title.startsWith("Phễu giá trị"));
   const perStep = section.charts.find((c) => c.kind === "stacked");
   return (
-    <table style={LAYOUT}><tbody>
+    <table style={LAYOUT}><colgroup><col width="61%" /><col width="39%" /></colgroup><tbody>
       <tr><td colSpan={2} style={PANEL}>
         <div style={{ fontSize: 15, fontWeight: 700, color: NAVY, textAlign: "center", marginBottom: 4 }}>{section.title}</div>
         <Boxes section={section} labels={["Tổng số YCKH (phễu)", "Tổng giá trị (tỷ VNĐ)", "YCKH ở bước chốt (5–7)", "GP trễ (thuộc YCKH trong phễu)", "GP trễ ở bước chốt (5–7)", "Giá trị YCKH có GP trễ ở bước chốt (tỷ VNĐ)"]} />
       </td></tr>
-      <tr><td colSpan={2} style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title} và giải pháp theo bước</div><StepFunnel chart={count} solutions={perStep} /></>}</td></tr>
       <tr>
-        <td width="50%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><StepFunnel chart={money} money exactTotal={section.kpis.find((k) => k.label === "Tổng giá trị (tỷ VNĐ)")?.value} /></>}</td>
-        <td width="50%" style={{ ...PANEL, verticalAlign: "top" }}><Delayed t={section.tables[0]} wide /></td>
+        <td width="61%" style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title} và giải pháp theo bước</div><StepFunnel chart={count} solutions={perStep} /></>}</td>
+        <td width="39%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><StepFunnel chart={money} money exactTotal={section.kpis.find((k) => k.label === "Tổng giá trị (tỷ VNĐ)")?.value} /></>}</td>
       </tr>
+      <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[0]} wide /></td></tr>
       <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[1]} wide /></td></tr>
     </tbody></table>
   );
