@@ -194,7 +194,8 @@ describe("SYS mode: honest data states", () => {
         { title: "DỰ ÁN", kpis: [], charts: [], tables: [] }, { title: "GIẢI PHÁP 2026", kpis: [], charts: [], tables: [] }, { title: "YÊU CẦU KHÁCH HÀNG 2026", kpis: [], charts: [], tables: [] },
         { title: "PHỄU GIÁ TRỊ YCKH 2026", kpis: [{ label: "GP trễ ở bước chốt (5–7)", value: "1", tone: "red" }],
           charts: [{ title: "Phễu số lượng YCKH", series: ["Số lượng", "%"], rows: rows([4, 19, 35, 31, 22, 20, 9, 1]), kind: "funnel" },
-                   { title: "Phễu giá trị YCKH (tỷ VNĐ)", series: ["Giá trị", "%"], rows: rows([3.04, 296.37, 376.84, 321.63, 865.74, 348.79, 73.79, 2.76]), kind: "funnel" }],
+                   { title: "Phễu giá trị YCKH (tỷ VNĐ)", series: ["Giá trị", "%"], rows: rows([3.04, 296.37, 376.84, 321.63, 865.74, 348.79, 73.79, 2.76]), kind: "funnel" },
+                   { title: "Giải pháp theo bước phễu", series: ["Hoàn thành", "Đang triển khai", "Trễ", "Tạm dừng/hủy"], kind: "stacked", rows: steps.map((_, i) => ({ label: `Bước ${i}`, values: [2, 1, i === 6 ? 1 : 0, 0] })) }],
           tables: [{ title: "TỔNG HỢP THEO BƯỚC PHỄU", columns: ["BƯỚC", "MỨC ĐỘ"], rows: [["Bước 6: Đàm phán hợp đồng", "NGUY HIỂM"], ["Bước 2: Giải pháp và báo giá sơ bộ", "Chú ý"]] },
                    { title: "GIẢI PHÁP TRỄ THEO BƯỚC PHỄU", columns: ["STT", "MÃ GP", "MỨC ĐỘ"], rows: [["1", "KTCN.GP.2026.9999", "NGUY HIỂM"]] }] },
       ],
@@ -203,7 +204,9 @@ describe("SYS mode: honest data states", () => {
     expect(await screen.findByText("PHỄU GIÁ TRỊ YCKH 2026")).toBeTruthy();
     expect(screen.getAllByText("Bước 6: Đàm phán hợp đồng").length).toBe(3);   // both funnels and the summary table
     expect(screen.getAllByText("Bước 7: Ký hợp đồng, kickoff").length).toBe(2);   // both funnels
-    expect(screen.getByText("296,37")).toBeTruthy();                                                  // value funnel keeps two decimals
+    expect(screen.getByText("296,37 tỷ")).toBeTruthy();                                                  // value funnel keeps two decimals
+    expect(screen.getAllByText("Hoàn thành: 2 · Đang triển khai: 1 · Trễ: 1 · Tạm dừng/hủy: 0").length).toBe(1);   // solutions sit inside the count funnel, not in a second chart
+    expect(screen.queryByText("Giải pháp theo bước phễu")).toBeNull();
     const danger = screen.getAllByText("NGUY HIỂM");
     expect(danger.length).toBe(2);
     expect(danger.every((c) => c.style.color !== "" && c.closest("tr")!.querySelector("td")!.getAttribute("bgcolor") === "#fde2e1")).toBe(true);   // red text on a tinted row

@@ -13,6 +13,7 @@ const SERIES = ["#1f3864", "#00a651", "#ffc000", "#0070c0", "#00b0f0"];
 const FUNNEL = ["#002060", "#1f3864", "#2f5597", "#4472c4", "#5b86c9"];
 /** Same colours as the SYS dashboard funnel: grey, light blues, blues, then amber (negotiation) and green (signed). */
 const STEP_COLORS = ["#a6a9ad", "#c9ddf5", "#a9c8ef", "#5b9bd5", "#2e75d6", "#1f5fbf", "#f0a30a", "#2f9e44"];
+const FIRST_CLOSING_STEP = 5;   // steps 5-7 close the deal
 const STEP_DARK_TEXT = new Set([1, 2]);   // the two lightest bars need dark text
 const STACKED = ["#00a651", "#ffc000", "#e3120b", "#a6a6a6"];
 const cell: CSSProperties = { border: "1px solid #8ea9c1", padding: "4px 8px", fontSize: 12, fontFamily: FONT, verticalAlign: "top" };
@@ -22,24 +23,22 @@ const bg = (color: string | undefined) => ({ bgcolor: color }) as object;
 const fmt = (v: number) => v.toLocaleString("vi-VN");
 
 /** Centred bars narrowing step by step: count inside the bar, conversion from the previous step on the right. */
-function Funnel({ chart, steps, decimals }: { chart: ReportBars; steps?: boolean; decimals?: number }) {
+function Funnel({ chart }: { chart: ReportBars }) {
   const max = Math.max(1, ...chart.rows.map((r) => r.values[0]!));
-  const show = (v: number) => (decimals ? v.toLocaleString("vi-VN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : fmt(v));
   return (
     <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: FONT }}>
       <tbody>{chart.rows.map((r, i) => {
         const width = `${Math.max(12, Math.round((r.values[0]! / max) * 100))}%`;
-        const color = steps ? STEP_COLORS[i % STEP_COLORS.length]! : FUNNEL[i % FUNNEL.length]!;
-        const ink = steps && STEP_DARK_TEXT.has(i) ? NAVY : "#fff";
+        const color = FUNNEL[i % FUNNEL.length]!;
         return (
           <tr key={r.label}>
-            <td width={steps ? "34%" : "24%"} style={{ width: steps ? "34%" : "24%", fontSize: steps ? 10 : 12, fontWeight: 700, color: NAVY, textAlign: "right", paddingRight: 8 }}>{r.label}</td>
+            <td width="24%" style={{ width: "24%", fontSize: 12, fontWeight: 700, color: NAVY, textAlign: "right", paddingRight: 8 }}>{r.label}</td>
             <td style={{ padding: "3px 0" }}>
               <table align="center" width={width} cellPadding={0} cellSpacing={0} style={{ width, margin: "0 auto", borderCollapse: "collapse" }}>
-                <tbody><tr><td align="center" {...bg(color)} style={{ background: color, color: ink, textAlign: "center", fontSize: 15, fontWeight: 700, padding: "7px 0", fontFamily: FONT }}>{show(r.values[0]!)}</td></tr></tbody>
+                <tbody><tr><td align="center" {...bg(color)} style={{ background: color, color: "#fff", textAlign: "center", fontSize: 15, fontWeight: 700, padding: "7px 0", fontFamily: FONT }}>{fmt(r.values[0]!)}</td></tr></tbody>
               </table>
             </td>
-            <td width="14%" style={{ width: "14%", fontSize: 13, fontWeight: 700, color: "#2f5597", paddingLeft: 8 }}>{steps ? `${r.values[1]!.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%` : i === 0 ? "" : `↪ ${fmt(r.values[1]!)}%`}</td>
+            <td width="14%" style={{ width: "14%", fontSize: 13, fontWeight: 700, color: "#2f5597", paddingLeft: 8 }}>{i === 0 ? "" : `↪ ${fmt(r.values[1]!)}%`}</td>
           </tr>
         );
       })}</tbody>
@@ -115,6 +114,62 @@ function lineImage(points: { label: string; value: number }[]) {
   });
 }
 
+/**
+ * The value funnel as the SYS dashboard draws it: one tapered block per step (width follows the value, never thinner than a third),
+ * the figure inside, and "Bước n" with its name on the right behind a thin leader line. Drawn to PNG so it survives copy to Word/Outlook.
+ */
+function stepFunnelImage(chart: ReportBars, show: (v: number) => string, totalText: string, solutions?: ReportBars) {
+  const width = solutions ? 880 : 640, block = 36, gap = 4, top = solutions ? 30 : 8, n = chart.rows.length, height = top + n * (block + gap) + 30;
+  const centre = 175, widest = 330, labelX = 372;
+  const solX = 560, solMax = Math.max(1, ...(solutions?.rows.map((r) => r.values.reduce((a, b) => a + b, 0)) ?? [1]));
+  const max = Math.max(1, ...chart.rows.map((r) => r.values[0]!));
+  return draw(width, height, (g) => {
+    chart.rows.forEach((r, i) => {
+      const v = r.values[0]!;
+      const upper = widest * (0.3 + 0.7 * (v / max)), lower = upper * 0.86;
+      const y = top + i * (block + gap);
+      g.beginPath();
+      g.moveTo(centre - upper / 2, y); g.lineTo(centre + upper / 2, y); g.lineTo(centre + lower / 2, y + block); g.lineTo(centre - lower / 2, y + block); g.closePath();
+      g.fillStyle = STEP_COLORS[i % STEP_COLORS.length]!; g.fill();
+      g.textAlign = "center"; g.font = "bold 14px " + FONT; g.fillStyle = STEP_DARK_TEXT.has(i) ? NAVY : "#fff";
+      g.fillText(show(v), centre, y + block / 2);
+      const mid = y + block / 2, edge = centre + (upper + lower) / 4;
+      g.strokeStyle = "#c9c9c9"; g.lineWidth = 1; g.beginPath(); g.moveTo(edge + 6, mid); g.lineTo(labelX - 8, mid); g.stroke();
+      const cut = r.label.indexOf(": ");
+      const head = cut > 0 ? r.label.slice(0, cut) : r.label, rest = cut > 0 ? r.label.slice(cut + 2) : "";
+      g.textAlign = "left"; g.fillStyle = NAVY; g.font = "bold 12px " + FONT; g.fillText(head, labelX, mid - 8);
+      g.fillStyle = "#555"; g.font = "10px " + FONT;
+      wrap(g, rest, (solutions ? solX - 12 : width - 6) - labelX).slice(0, 2).forEach((line, k) => g.fillText(line, labelX, mid + 5 + k * 11));
+      // the department's solutions on this step, split by state; a late one on a closing step (5-7) is flagged
+      const sol = solutions?.rows[i]?.values;
+      if (sol) {
+        const total = sol.reduce((a, b) => a + b, 0), scale = (width - solX - 70) / solMax;
+        let x = solX;
+        sol.forEach((c, k) => {
+          if (c <= 0) return;
+          const w = Math.max(2, c * scale);
+          g.fillStyle = STACKED[k]!; g.fillRect(x, mid - 9, w, 18);
+          if (w >= 14) { g.textAlign = "center"; g.fillStyle = "#fff"; g.font = "bold 10px " + FONT; g.fillText(String(c), x + w / 2, mid); }
+          x += w;
+        });
+        g.textAlign = "left"; g.font = "bold 12px " + FONT; g.fillStyle = NAVY;
+        g.fillText(total === 0 ? "0 GP" : `${total} GP`, x + 6, mid);
+        if (i >= FIRST_CLOSING_STEP && (sol[2] ?? 0) > 0) {
+          g.strokeStyle = "#e3120b"; g.lineWidth = 2; g.strokeRect(solX - 3, mid - 13, x - solX + 6, 26);
+          g.fillStyle = "#e3120b"; g.font = "bold 10px " + FONT; g.fillText("NGUY HIỂM", x + 6, mid + 12);
+        }
+      }
+    });
+    if (solutions) {
+      g.textAlign = "left";
+      let lx = solX; g.font = "10px " + FONT;
+      solutions.series.forEach((name, k) => { g.fillStyle = STACKED[k]!; g.fillRect(lx, 6, 9, 9); g.fillStyle = "#333"; g.fillText(name, lx + 12, 11); lx += g.measureText(name).width + 22; });
+    }
+    g.textAlign = "center"; g.fillStyle = "#0070c0"; g.font = "bold 13px " + FONT;
+    g.fillText(totalText, width / 2, height - 14);
+  });
+}
+
 function wrap(g: CanvasRenderingContext2D, text: string, width: number) {
   const lines: string[] = [];
   for (const word of text.split(" ")) {
@@ -180,6 +235,20 @@ const numbers = (chart: ReportBars) => (
 );
 const Donut = ({ chart, legend }: { chart: ReportBars | undefined; legend: boolean }) =>
   chart ? <>{picture(donutImage(chart, legend), chart.title, legend ? 300 : 120, numbers(chart))}</> : null;
+
+/** One of the two SYS funnels (count or value in tỷ VNĐ); the numbers are the text alternative where there is no canvas. */
+function StepFunnel({ chart, money, exactTotal, solutions }: { chart: ReportBars; money?: boolean; exactTotal?: string; solutions?: ReportBars }) {
+  const show = (v: number) => money ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " tỷ" : fmt(v);
+  const total = chart.rows.reduce((a, r) => a + r.values[0]!, 0);
+  // the bars are rounded to 2 decimals, so their sum can differ by a few hundredths: the backend's exact total wins
+  const totalText = money ? `Tổng giá trị: ${exactTotal ? exactTotal + " tỷ" : show(total)}` : `Tổng số lượng: ${fmt(total)} YCKH`;
+  return (
+    <div style={{ textAlign: "center" }}>
+      {picture(stepFunnelImage(chart, show, totalText, solutions), chart.title, solutions ? 880 : 640,
+        <table><tbody>{chart.rows.map((r, i) => <tr key={r.label}><td style={cell}>{r.label}</td><td style={cell}>{show(r.values[0]!)}</td>{solutions && <td style={cell}>{solutions.series.map((name, k) => `${name}: ${solutions.rows[i]?.values[k] ?? 0}`).join(" · ")}</td>}</tr>)}<tr><td style={cell} colSpan={2}><b>{totalText}</b></td></tr></tbody></table>)}
+    </div>
+  );
+}
 
 function Columns({ chart }: { chart: ReportBars | undefined }) {
   if (!chart) return null;
@@ -274,12 +343,9 @@ function ValueFunnel({ section }: { section: ReportSection }) {
         <div style={{ fontSize: 15, fontWeight: 700, color: NAVY, textAlign: "center", marginBottom: 4 }}>{section.title}</div>
         <Boxes section={section} labels={["Tổng số YCKH (phễu)", "Tổng giá trị (tỷ VNĐ)", "YCKH ở bước chốt (5–7)", "GP trễ (thuộc YCKH trong phễu)", "GP trễ ở bước chốt (5–7)", "Giá trị YCKH có GP trễ ở bước chốt (tỷ VNĐ)"]} />
       </td></tr>
+      <tr><td colSpan={2} style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title} và giải pháp theo bước</div><StepFunnel chart={count} solutions={perStep} /></>}</td></tr>
       <tr>
-        <td width="50%" style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title}</div><Funnel chart={count} steps /></>}</td>
-        <td width="50%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><Funnel chart={money} steps decimals={2} /></>}</td>
-      </tr>
-      <tr>
-        <td width="50%" style={PANEL}><Columns chart={perStep} /></td>
+        <td width="50%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><StepFunnel chart={money} money exactTotal={section.kpis.find((k) => k.label === "Tổng giá trị (tỷ VNĐ)")?.value} /></>}</td>
         <td width="50%" style={{ ...PANEL, verticalAlign: "top" }}><Delayed t={section.tables[0]} wide /></td>
       </tr>
       <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[1]} wide /></td></tr>
