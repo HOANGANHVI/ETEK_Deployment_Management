@@ -50,8 +50,79 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                 await Projects(projectSheet.Available ? ManualSheets.Projects(projectSheet.Rows) : null, notes, ct),
                 await Solutions(y, today, notes, ct),
                 Requirements(ofYear.Where(r => Str(r.E, "DepartmentReceive") is { } d && selected.Contains(d)).Select(r => r.E).ToList(), y),
+                .. await FunnelSection(y, today, warnings, ct),
                 .. ExtraSection(issueSheet, appSheet),
             ], warnings);
+    }
+
+    /// <summary>Funnel step names as the SYS dashboard shows them (OBSERVED, HAR 2026-12-24). Steps 5-7 are the ones that close a deal.</summary>
+    public static readonly string[] FunnelSteps =
+    [
+        "Chưa đánh giá", "Nhận yêu cầu và đánh giá", "Giải pháp và báo giá sơ bộ", "Bảo vệ phương án", "Lên giải pháp chi tiết chuẩn bị hồ sơ thầu",
+        "Tham dự thầu", "Đàm phán hợp đồng", "Ký hợp đồng, kickoff",
+    ];
+    public const int FirstClosingStep = 5;
+
+    /// <summary>
+    /// The department's value funnel (D-027): every requirement sits at one of SYS's steps 0-7, and the department's late solutions
+    /// are placed on the step of the requirement they belong to (joined by the requirement's SYS id). A late solution on step 5-7 is flagged
+    /// "NGUY HIỂM" because those steps decide whether the deal is closed. Only the current year is mirrored.
+    /// </summary>
+    private async Task<IEnumerable<ReportSection>> FunnelSection(int year, DateOnly today, List<string> warnings, CancellationToken ct)
+    {
+        var mirrored = await db.SysRecords.AsNoTracking().Where(r => r.Dataset == SysDatasets.FunnelYckh).Select(r => new { r.SysId, r.PayloadJson, r.LastSeenAt }).ToListAsync(ct);
+        if (mirrored.Count == 0) { warnings.Add("Chưa có dữ liệu phễu giá trị YCKH từ SYS (chưa đồng bộ)."); return []; }
+        if (year != today.Year) { warnings.Add($"Phễu giá trị YCKH chỉ có dữ liệu năm {today.Year}."); return []; }
+        var latest = mirrored.Max(r => r.LastSeenAt);   // requirements SYS no longer returns keep an old LastSeenAt and are left out
+        var reqs = mirrored.Where(r => r.LastSeenAt == latest).Select(r =>
+        {
+            using var doc = JsonDocument.Parse(r.PayloadJson); var e = doc.RootElement;
+            return (Id: r.SysId, Code: Str(e, "Code") ?? "", Customer: Str(e, "CustomerName") ?? "", Step: Math.Clamp((int)Num(e, "StepIndex"), 0, FunnelSteps.Length - 1), Value: Num(e, "GiaTri"));
+        }).ToList();
+        var byId = reqs.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var solutions = await All((p, c) => queries.ListSolutionsAsync(null, null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct);
+        var mine = solutions.Where(s => s.CustomerRequirementId is { } id && byId.ContainsKey(id)).ToList();
+        var late = mine.Where(s => s.State == "Overdue").ToList();
+        int StepOf(SolutionItem s) => byId[s.CustomerRequirementId!].Step;
+        static double Bn(double v) => Math.Round(v / 1e9, 2);
+        string Label(int i) => $"Bước {i}: {FunnelSteps[i]}";
+
+        var perStep = Enumerable.Range(0, FunnelSteps.Length).Select(i => (Step: i, N: reqs.Count(r => r.Step == i), Value: reqs.Where(r => r.Step == i).Sum(r => r.Value),
+            Solutions: mine.Count(s => StepOf(s) == i), Late: late.Where(s => StepOf(s) == i).ToList())).ToList();
+        // each requirement sits on exactly one step, so a step is not a conversion of the previous one: the second figure is its share of the total
+        ReportBarRow FunnelRow(int i, double v, double total) => new(Label(i), [v, total == 0 ? 0 : Math.Round(100.0 * v / total, 1)]);
+        var countFunnel = perStep.Select((x, i) => FunnelRow(i, x.N, reqs.Count)).ToList();
+        var valueFunnel = perStep.Select((x, i) => FunnelRow(i, Bn(x.Value), Bn(reqs.Sum(r => r.Value)))).ToList();
+        var closingLate = late.Where(s => StepOf(s) >= FirstClosingStep).ToList();
+        string Level(int step, int lateCount) => lateCount == 0 ? "Ổn" : step >= FirstClosingStep ? "NGUY HIỂM" : "Chú ý";
+
+        return [new ReportSection($"PHỄU GIÁ TRỊ YCKH {today.Year}",
+            [
+                new("Tổng số YCKH (phễu)", reqs.Count.ToString(Vi)),
+                new("Tổng giá trị (tỷ VNĐ)", Bn(reqs.Sum(r => r.Value)).ToString("N2", Vi)),
+                new("YCKH ở bước chốt (5–7)", perStep.Where(x => x.Step >= FirstClosingStep).Sum(x => x.N).ToString(Vi), "amber"),
+                new("GP trễ (thuộc YCKH trong phễu)", late.Count.ToString(Vi), late.Count > 0 ? "red" : "green"),
+                new("GP trễ ở bước chốt (5–7)", closingLate.Count.ToString(Vi), closingLate.Count > 0 ? "red" : "green"),
+                new("Giá trị YCKH có GP trễ ở bước chốt (tỷ VNĐ)", Bn(closingLate.Select(StepOfReq).Distinct().Sum(id => byId[id].Value)).ToString("N2", Vi), closingLate.Count > 0 ? "red" : "green"),
+            ],
+            [
+                new("Phễu số lượng YCKH", ["Số lượng", "% trên tổng"], countFunnel, "funnel"),
+                new("Phễu giá trị YCKH (tỷ VNĐ)", ["Giá trị (tỷ VNĐ)", "% trên tổng"], valueFunnel, "funnel"),
+                new("Giải pháp theo bước phễu", ["Hoàn thành", "Đang triển khai", "Trễ", "Tạm dừng/hủy"],
+                    perStep.Select(x => new ReportBarRow($"Bước {x.Step}", [mine.Count(s => StepOf(s) == x.Step && s.State == ProvisionalStatusRules.Completed),
+                        mine.Count(s => StepOf(s) == x.Step && s.State is ProvisionalStatusRules.DueToday or ProvisionalStatusRules.NotDue or ProvisionalStatusRules.Unknown),
+                        x.Late.Count, mine.Count(s => StepOf(s) == x.Step && s.State == ProvisionalStatusRules.Excluded)])).ToList(), "stacked"),
+            ],
+            [
+                new("TỔNG HỢP THEO BƯỚC PHỄU", ["BƯỚC", "SỐ YCKH", "GIÁ TRỊ (TỶ VNĐ)", "SỐ GP", "GP TRỄ", "SỐ NGÀY TRỄ MAX", "MỨC ĐỘ"],
+                    perStep.Select(x => (IReadOnlyList<string>)[Label(x.Step), x.N.ToString(Vi), Bn(x.Value).ToString("N2", Vi), x.Solutions.ToString(Vi), x.Late.Count.ToString(Vi),
+                        (x.Late.Count == 0 ? 0 : x.Late.Max(s => s.DaysOverdue)).ToString(Vi), Level(x.Step, x.Late.Count)]).ToList()),
+                new("GIẢI PHÁP TRỄ THEO BƯỚC PHỄU (bước 5–7 là bước chốt dự án)", ["STT", "BƯỚC", "MÃ GP", "TÊN GP", "MÃ YCKH", "KHÁCH HÀNG", "PIC", "SỐ NGÀY TRỄ", "GIÁ TRỊ YCKH (TỶ VNĐ)", "MỨC ĐỘ"],
+                    late.OrderByDescending(StepOf).ThenByDescending(s => s.DaysOverdue)
+                        .Select((s, i) => { var r = byId[s.CustomerRequirementId!]; return (IReadOnlyList<string>)[(i + 1).ToString(Vi), Label(r.Step), s.Code ?? "", s.Name ?? "", r.Code, r.Customer, s.ReceiverName ?? "", s.DaysOverdue.ToString(Vi), Bn(r.Value).ToString("N2", Vi), Level(r.Step, 1)]; }).ToList()),
+            ])];
+
+        string StepOfReq(SolutionItem s) => s.CustomerRequirementId!;
     }
 
     private static IEnumerable<ReportSection> ExtraSection(SheetResult issues, SheetResult apps)

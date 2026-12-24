@@ -25,4 +25,7 @@ public interface ISysReadClient
 
     /// <summary>POST ProjectEmployee/GetProjectEmployeeByProjectId?projectId={guid} (read, PO-approved): the people assigned to one project (EmployeeId, RoleName, StartTime, EndTime, ...). Bare array.</summary>
     Task<IReadOnlyList<JsonElement>> GetProjectEmployeesAsync(string projectId, CancellationToken ct);
+
+    /// <summary>POST reportsalegroup/GetChiTiet with RowType PIPELINE_ALL (read, D-027): one page of the department's YCKH with their value-funnel step (StepIndex 0-7) and GiaTri (VND). Default: empty page, so fakes that do not care are unaffected.</summary>
+    Task<SysPage> SearchFunnelYckhAsync(int pageNumber, CancellationToken ct) => Task.FromResult(new SysPage([], pageNumber, 20, 0));
 }

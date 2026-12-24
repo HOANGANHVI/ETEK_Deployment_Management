@@ -11,6 +11,9 @@ const NAVY = "#1f3864";
 const TONE: Record<string, string> = { blue: "#0070c0", green: "#00a651", amber: "#e6a100", red: "#e3120b", gray: "#7f7f7f" };
 const SERIES = ["#1f3864", "#00a651", "#ffc000", "#0070c0", "#00b0f0"];
 const FUNNEL = ["#002060", "#1f3864", "#2f5597", "#4472c4", "#5b86c9"];
+/** Same colours as the SYS dashboard funnel: grey, light blues, blues, then amber (negotiation) and green (signed). */
+const STEP_COLORS = ["#a6a9ad", "#c9ddf5", "#a9c8ef", "#5b9bd5", "#2e75d6", "#1f5fbf", "#f0a30a", "#2f9e44"];
+const STEP_DARK_TEXT = new Set([1, 2]);   // the two lightest bars need dark text
 const STACKED = ["#00a651", "#ffc000", "#e3120b", "#a6a6a6"];
 const cell: CSSProperties = { border: "1px solid #8ea9c1", padding: "4px 8px", fontSize: 12, fontFamily: FONT, verticalAlign: "top" };
 // Outlook reads the old bgcolor attribute more reliably than CSS; React types do not list it.
@@ -19,22 +22,24 @@ const bg = (color: string | undefined) => ({ bgcolor: color }) as object;
 const fmt = (v: number) => v.toLocaleString("vi-VN");
 
 /** Centred bars narrowing step by step: count inside the bar, conversion from the previous step on the right. */
-function Funnel({ chart }: { chart: ReportBars }) {
+function Funnel({ chart, steps, decimals }: { chart: ReportBars; steps?: boolean; decimals?: number }) {
   const max = Math.max(1, ...chart.rows.map((r) => r.values[0]!));
+  const show = (v: number) => (decimals ? v.toLocaleString("vi-VN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : fmt(v));
   return (
     <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: FONT }}>
       <tbody>{chart.rows.map((r, i) => {
         const width = `${Math.max(12, Math.round((r.values[0]! / max) * 100))}%`;
-        const color = FUNNEL[i % FUNNEL.length]!;
+        const color = steps ? STEP_COLORS[i % STEP_COLORS.length]! : FUNNEL[i % FUNNEL.length]!;
+        const ink = steps && STEP_DARK_TEXT.has(i) ? NAVY : "#fff";
         return (
           <tr key={r.label}>
-            <td width="24%" style={{ width: "24%", fontSize: 12, fontWeight: 700, color: NAVY, textAlign: "right", paddingRight: 8 }}>{r.label}</td>
+            <td width={steps ? "34%" : "24%"} style={{ width: steps ? "34%" : "24%", fontSize: steps ? 10 : 12, fontWeight: 700, color: NAVY, textAlign: "right", paddingRight: 8 }}>{r.label}</td>
             <td style={{ padding: "3px 0" }}>
               <table align="center" width={width} cellPadding={0} cellSpacing={0} style={{ width, margin: "0 auto", borderCollapse: "collapse" }}>
-                <tbody><tr><td align="center" {...bg(color)} style={{ background: color, color: "#fff", textAlign: "center", fontSize: 15, fontWeight: 700, padding: "7px 0", fontFamily: FONT }}>{fmt(r.values[0]!)}</td></tr></tbody>
+                <tbody><tr><td align="center" {...bg(color)} style={{ background: color, color: ink, textAlign: "center", fontSize: 15, fontWeight: 700, padding: "7px 0", fontFamily: FONT }}>{show(r.values[0]!)}</td></tr></tbody>
               </table>
             </td>
-            <td width="14%" style={{ width: "14%", fontSize: 13, fontWeight: 700, color: "#2f5597", paddingLeft: 8 }}>{i === 0 ? "" : `↪ ${fmt(r.values[1]!)}%`}</td>
+            <td width="14%" style={{ width: "14%", fontSize: 13, fontWeight: 700, color: "#2f5597", paddingLeft: 8 }}>{steps ? `${r.values[1]!.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%` : i === 0 ? "" : `↪ ${fmt(r.values[1]!)}%`}</td>
           </tr>
         );
       })}</tbody>
@@ -228,7 +233,10 @@ function Delayed({ t, wide }: { t: ReportTable | undefined; wide?: boolean }) {
         <tr><th colSpan={t.columns.length} {...bg("#00b0f0")} style={{ ...small, background: "#00b0f0", textAlign: "center" }}>{t.title}</th></tr>
         <tr>{t.columns.map((c) => <th key={c} {...bg("#fce4d6")} style={{ ...small, width: widths[c], background: "#fce4d6" }}>{c}</th>)}</tr>
       </thead>
-      <tbody>{rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} style={{ ...small, height: 22, wordBreak: "break-word" }}>{v}</td>)}</tr>)}</tbody>
+      <tbody>{rows.map((r, i) => {
+        const danger = r.includes("NGUY HIỂM");   // a late solution on a deal-closing step
+        return <tr key={i}>{r.map((v, j) => <td key={j} {...(danger ? bg("#fde2e1") : {})} style={{ ...small, height: 22, wordBreak: "break-word", ...(danger ? { background: "#fde2e1" } : {}), ...(v === "NGUY HIỂM" ? { color: "#e3120b", fontWeight: 700 } : {}) }}>{v}</td>)}</tr>;
+      })}</tbody>
     </table>
   );
 }
@@ -252,6 +260,33 @@ function Stages({ chart }: { chart: ReportBars | undefined }) {
   );
 }
 
+/**
+ * The department's value funnel as the SYS dashboard shows it (steps 0-7, count and value), with the late solutions placed on each step.
+ * Steps 5-7 decide whether a deal is closed, so a late solution there is marked "NGUY HIỂM".
+ */
+function ValueFunnel({ section }: { section: ReportSection }) {
+  const count = section.charts.find((c) => c.kind === "funnel" && c.title.startsWith("Phễu số lượng"));
+  const money = section.charts.find((c) => c.kind === "funnel" && c.title.startsWith("Phễu giá trị"));
+  const perStep = section.charts.find((c) => c.kind === "stacked");
+  return (
+    <table style={LAYOUT}><tbody>
+      <tr><td colSpan={2} style={PANEL}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: NAVY, textAlign: "center", marginBottom: 4 }}>{section.title}</div>
+        <Boxes section={section} labels={["Tổng số YCKH (phễu)", "Tổng giá trị (tỷ VNĐ)", "YCKH ở bước chốt (5–7)", "GP trễ (thuộc YCKH trong phễu)", "GP trễ ở bước chốt (5–7)", "Giá trị YCKH có GP trễ ở bước chốt (tỷ VNĐ)"]} />
+      </td></tr>
+      <tr>
+        <td width="50%" style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title}</div><Funnel chart={count} steps /></>}</td>
+        <td width="50%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><Funnel chart={money} steps decimals={2} /></>}</td>
+      </tr>
+      <tr>
+        <td width="50%" style={PANEL}><Columns chart={perStep} /></td>
+        <td width="50%" style={{ ...PANEL, verticalAlign: "top" }}><Delayed t={section.tables[0]} wide /></td>
+      </tr>
+      <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[1]} wide /></td></tr>
+    </tbody></table>
+  );
+}
+
 /** Same arrangement as the "ONE PAGE RP" sheet: projects and solutions side by side, then requirements, then the department charts. */
 export function ReportBody({ report }: { report: OnePageReport }) {
   const [da, gp, yc] = report.sections;
@@ -260,7 +295,8 @@ export function ReportBody({ report }: { report: OnePageReport }) {
   const byDept = find(yc, "column");
   // share of each sales department's requirements that reached a quotation (series 4 of the department chart)
   const quoted = byDept?.rows.filter((r) => r.values[0]! > 0).map((r) => ({ label: r.label, value: Math.round((100 * (r.values[3] ?? 0)) / r.values[0]!) })) ?? [];
-  const extra = report.sections[3];
+  const extra = report.sections.find((x) => x.title === "VẤN ĐỀ VÀ ỨNG DỤNG");
+  const pipe = report.sections.find((x) => x.title.startsWith("PHỄU GIÁ TRỊ"));
   const max = gp && value(gp, "Số ngày trễ max");
   return (
     <div style={{ fontFamily: FONT, color: "#111", background: "#fff", minWidth: 1100 }}>
@@ -318,6 +354,8 @@ export function ReportBody({ report }: { report: OnePageReport }) {
         </tr></tbody></table>
         <Boxes section={yc} labels={["Đã có GP", "Đã chốt GP", "Đã có BG", "Đã chốt BG"]} />
       </td></tr></tbody></table>}
+
+      {pipe && <ValueFunnel section={pipe} />}
 
       {find(da, "stages") && <table style={LAYOUT}><tbody><tr><td style={PANEL}><Stages chart={find(da, "stages")} /></td></tr></tbody></table>}
 

@@ -26,11 +26,12 @@ public sealed class SysReadClient(
     public const string EmployeeGroupPath = "/api/ComboboxCommon/EmployeeGroup";   // read (combobox list of groups, response is a bare array)
     public const string GroupMembersPathPrefix = "/api/PersonnelGroup/GetEmployeesByGroup/";   // read; suffix must be a GUID
     public const string ProjectEmployeePath = "/api/ProjectEmployee/GetProjectEmployeeByProjectId";   // read; SYS answers POST (GET = 405) with ?projectId={guid}
+    public const string FunnelPath = "/api/reportsalegroup/GetChiTiet";   // read (dashboard report). Same family as GetPipelineData/GetFunnelTotalQuotationValue; no write verbs exist here.
     public const string EmployeeCoefficientPath = "/api/Employees/CoefficientEmployee";   // read. NEVER Employees/UpdateCoefficientEmployee (write).
 
     /// <summary>Static read-only allow-list. Anything else is refused before any network I/O.</summary>
     public static readonly IReadOnlySet<string> AllowedPaths =
-        new HashSet<string>(StringComparer.Ordinal) { ProjectPath, SolutionPath, ProjectPlanPath, CustomerRequirementPath, EmployeeCoefficientPath, EmployeeGroupPath };
+        new HashSet<string>(StringComparer.Ordinal) { ProjectPath, SolutionPath, ProjectPlanPath, CustomerRequirementPath, EmployeeCoefficientPath, EmployeeGroupPath, FunnelPath };
 
     public async Task<SysPage> SearchProjectsAsync(int pageNumber, CancellationToken ct)
     {
@@ -51,6 +52,14 @@ public sealed class SysReadClient(
         var o = options.Value;
         var r = await PostAsync(CustomerRequirementPath, SysRequestBodies.CustomerRequirement(o, pageNumber), ct);
         return new(r.Items, pageNumber, o.CustomerRequirementPageSize, r.Total);
+    }
+
+    public async Task<SysPage> SearchFunnelYckhAsync(int pageNumber, CancellationToken ct)
+    {
+        var o = options.Value;
+        var year = Domain.Tasks.DueStateCalculator.TodayVn(clock.UtcNow).Year;
+        var r = await PostAsync(FunnelPath, SysRequestBodies.FunnelYckh(o, year, pageNumber), ct);
+        return new(r.Items, pageNumber, o.FunnelPageSize, r.Total);
     }
 
     public async Task<IReadOnlyList<JsonElement>> SearchEmployeesAsync(int year, CancellationToken ct) =>
@@ -161,7 +170,7 @@ public sealed class SysReadClient(
         if (path == EmployeeGroupPath && root.ValueKind == JsonValueKind.Array) return root.EnumerateArray().Select(e => e.Clone()).ToList();
         if (root.ValueKind == JsonValueKind.Object)
             foreach (var p in root.EnumerateObject())
-                if (string.Equals(p.Name, path == EmployeeCoefficientPath ? "ListData" : "ListResult", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Array)
+                if (string.Equals(p.Name, path == EmployeeCoefficientPath ? "ListData" : path == FunnelPath ? "ListYCKH" : "ListResult", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Array)
                     return p.Value.EnumerateArray().Select(e => e.Clone()).ToList();
         throw new SysIntegrationException(SysIntegrationException.Contract, $"SYS {path} response has no list array (response contract unconfirmed).");
     }

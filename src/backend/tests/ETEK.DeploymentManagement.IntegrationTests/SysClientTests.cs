@@ -300,9 +300,24 @@ public class SysClientTests
     }
 
     [Fact]
+    public async Task The_funnel_read_sends_the_dashboard_body_and_reads_ListYCKH_with_its_TotalItem()
+    {
+        var h = new ClientHarness(o => o.DepartmentId = "dept-1");
+        h.Handler.Routes["/api/reportsalegroup/GetChiTiet"] = _ => FakeSysHandler.Json("""{"TotalItem":141,"ListYCKH":[{"Id":"y1","Code":"YC.1","StepIndex":6,"GiaTri":5}],"ListDuAn":[]}""");
+        var page = await h.Client.SearchFunnelYckhAsync(2, default);
+        Assert.Equal((1, 141, 2), (page.Items.Count, page.TotalItems, page.PageNumber));
+        var req = Assert.Single(h.Handler.ApiCalls);
+        Assert.Equal("POST", req.Method);
+        var b = JsonDocument.Parse(req.Body).RootElement;
+        Assert.Equal(("dept-1", "PIPELINE_ALL", 2, 20), (b.GetProperty("SolutionDepartmentId").GetString(), b.GetProperty("RowType").GetString(), b.GetProperty("PageNumber").GetInt32(), b.GetProperty("PageSize").GetInt32()));
+        Assert.Equal(2026, b.GetProperty("Year").GetInt32());   // current year in Asia/Ho_Chi_Minh
+    }
+
+    [Fact]
     public void Allow_list_contains_only_search_and_read_endpoints()
     {
-        Assert.Equal(6, SysReadClient.AllowedPaths.Count);
+        Assert.Equal(7, SysReadClient.AllowedPaths.Count);
+        Assert.Contains("/api/reportsalegroup/GetChiTiet", SysReadClient.AllowedPaths);   // dashboard report read (D-027)
         Assert.Contains("/api/ComboboxCommon/EmployeeGroup", SysReadClient.AllowedPaths);   // PO-pointed read; group MEMBER endpoints are NOT allowed
         var forbidden = new[] { "create", "update", "delete", "save", "assign", "approve", "close", "insert", "remove", "add" };
         Assert.All(SysReadClient.AllowedPaths, p => Assert.DoesNotContain(forbidden, f => p.Contains(f, StringComparison.OrdinalIgnoreCase)));

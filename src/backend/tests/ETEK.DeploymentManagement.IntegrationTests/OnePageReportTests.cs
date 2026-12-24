@@ -64,6 +64,48 @@ public sealed class OnePageReportTests : IDisposable
         Assert.Equal("2", Kpi(both.GetProperty("sections")[2], "Tổng số YCKH"));
     }
 
+    [Fact]
+    public async Task The_value_funnel_places_late_solutions_on_the_step_of_their_requirement_and_flags_the_closing_steps()
+    {
+        var t = new DateTime(2026, 12, 2, 3, 0, 0, DateTimeKind.Utc);
+        using (var c = _db.NewContext())
+        {
+            SysRecord R(string ds, string id, string json, DateTime seen) => new() { Dataset = ds, SysId = id, PayloadJson = json, PayloadHash = ds + id, FirstSeenAt = t, LastSeenAt = seen, LastChangedAt = t };
+            var now = DateTime.UtcNow;
+            c.SysRecords.AddRange(
+                R("yckh_funnel", "y1", """{"Id":"y1","Code":"YC.1","CustomerName":"Khách A","StepIndex":6,"GiaTri":3000000000}""", now),
+                R("yckh_funnel", "y2", """{"Id":"y2","Code":"YC.2","CustomerName":"Khách B","StepIndex":2,"GiaTri":1000000000}""", now),
+                R("yckh_funnel", "y3", """{"Id":"y3","Code":"YC.3","CustomerName":"Khách C","StepIndex":7,"GiaTri":9000000000}""", now.AddDays(-3)),   // no longer returned by SYS
+                R("solution", "g1", """{"Id":"g1","Code":"X.GP.2026.0101","Name":"Trễ ở bước 6","Status":1,"PlanDueDate":"2026-01-10T00:00:00","CustomerRequirementId":"y1"}""", t),
+                R("solution", "g2", """{"Id":"g2","Code":"X.GP.2026.0102","Name":"Trễ ở bước 2","Status":1,"PlanDueDate":"2026-01-10T00:00:00","CustomerRequirementId":"y2"}""", t),
+                R("solution", "g3", """{"Id":"g3","Code":"X.GP.2026.0103","Name":"Còn hạn","Status":1,"PlanDueDate":"2099-01-10T00:00:00","CustomerRequirementId":"y1"}""", t),
+                R("solution", "g4", """{"Id":"g4","Code":"X.GP.2026.0104","Name":"Của YCKH cũ","Status":1,"PlanDueDate":"2026-01-10T00:00:00","CustomerRequirementId":"y3"}""", t));
+            c.SaveChanges();
+        }
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.ConfigureServices(s => { s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext()); });
+        });
+        var r = await f.CreateClient().GetFromJsonAsync<JsonElement>("/api/sys/report/one-page");
+        var sec = r.GetProperty("sections").EnumerateArray().Single(x => x.GetProperty("title").GetString()!.StartsWith("PHỄU GIÁ TRỊ YCKH", StringComparison.Ordinal));
+        Assert.Equal(("2", "4,00", "1"), (Kpi(sec, "Tổng số YCKH (phễu)"), Kpi(sec, "Tổng giá trị (tỷ VNĐ)"), Kpi(sec, "GP trễ ở bước chốt (5–7)")));
+        Assert.Equal("2", Kpi(sec, "GP trễ (thuộc YCKH trong phễu)"));   // g1 and g2; the requirement SYS stopped returning is left out
+        var charts = sec.GetProperty("charts").EnumerateArray().ToList();
+        Assert.Equal(["funnel", "funnel", "stacked"], charts.Select(x => x.GetProperty("kind").GetString()));
+        // a step is a share of the total (each requirement sits on one step), never a conversion of the previous step: y1 at step 6 and y2 at step 2 are 50% each
+        Assert.Equal((50.0, 50.0), (charts[0].GetProperty("rows")[6].GetProperty("values")[1].GetDouble(), charts[0].GetProperty("rows")[2].GetProperty("values")[1].GetDouble()));
+        Assert.Equal(75.0, charts[1].GetProperty("rows")[6].GetProperty("values")[1].GetDouble());   // 3 of 4 tỷ
+        var byStep = sec.GetProperty("tables")[0].GetProperty("rows").EnumerateArray().Select(x => x.EnumerateArray().Select(c => c.GetString()).ToList()).ToList();
+        Assert.Equal(8, byStep.Count);
+        Assert.Equal("NGUY HIỂM", byStep[6][6]);   // late solution on step 6
+        Assert.Equal("Chú ý", byStep[2][6]);       // late solution on step 2 is not a closing step
+        Assert.Equal("Ổn", byStep[7][6]);
+        var late = sec.GetProperty("tables")[1].GetProperty("rows").EnumerateArray().Select(x => x.EnumerateArray().Select(c => c.GetString()).ToList()).ToList();
+        Assert.Equal(["X.GP.2026.0101", "X.GP.2026.0102"], late.Select(x => x[2]));   // closing steps first
+        Assert.Equal(("NGUY HIỂM", "Chú ý"), (late[0][9], late[1][9]));
+    }
+
     private sealed class FakeSheets(Dictionary<SheetKind, string> csv) : ISheetSource
     {
         public Task<SheetResult> ReadAsync(SheetKind kind, CancellationToken ct) =>

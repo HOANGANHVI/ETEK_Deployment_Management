@@ -28,6 +28,15 @@ public static class SysRequestBodies
     public static JsonObject CustomerRequirement(SysIntegrationOptions o, int pageNumber) =>
         SolutionLike(o, pageNumber, o.CustomerRequirementPageSize, 350);
 
+    /// <summary>
+    /// Body of reportsalegroup/GetChiTiet exactly as the SYS dashboard sends it for the funnel "View Report" (HAR 2026-12-24):
+    /// { Year, SolutionDepartmentId, RowType, PageNumber, PageSize }. SolutionDepartmentId equals the configured DepartmentId (OBSERVED).
+    /// </summary>
+    public static JsonObject FunnelYckh(SysIntegrationOptions o, int year, int pageNumber) => new()
+    {
+        ["Year"] = year, ["SolutionDepartmentId"] = o.DepartmentId, ["RowType"] = "PIPELINE_ALL", ["PageNumber"] = pageNumber, ["PageSize"] = o.FunnelPageSize,
+    };
+
     // /api/Solution/SearchSolution and /api/customer-requirement/search share the captured shape.
     private static JsonObject SolutionLike(SysIntegrationOptions o, int pageNumber, int pageSize, int totalItems) => new()
     {

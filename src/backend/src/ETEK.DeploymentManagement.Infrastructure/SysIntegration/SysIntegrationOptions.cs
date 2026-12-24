@@ -22,6 +22,8 @@ public sealed class SysIntegrationOptions
     public int ProjectPageSize { get; set; } = 100;
     public int SolutionPageSize { get; set; } = 300;
     public int CustomerRequirementPageSize { get; set; } = 500;
+    /// <summary>reportsalegroup/GetChiTiet was only observed with PageSize 20 (HAR 2026-12-24).</summary>
+    public int FunnelPageSize { get; set; } = 20;
     public int MaxPages { get; set; } = 200;
     /// <summary>Year sent to Employees/CoefficientEmployee. 0 = current year in Asia/Ho_Chi_Minh.</summary>
     public int EmployeeYear { get; set; }

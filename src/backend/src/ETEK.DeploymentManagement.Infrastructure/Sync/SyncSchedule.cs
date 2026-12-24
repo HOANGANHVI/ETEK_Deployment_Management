@@ -35,7 +35,7 @@ public sealed class SyncScheduleOptions
 public static class SyncScheduler
 {
     // project must precede project_plan (plan iterates mirrored projects).
-    private static readonly string[] Order = [SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan];
+    private static readonly string[] Order = [SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.FunnelYckh, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan];
 
     /// <summary>Datasets whose last attempt started at least one interval ago (or never ran). A failed run is retried only at the next slot/interval, not in a tight loop.</summary>
     public static IReadOnlyList<string> Due(DateTime nowUtc, IReadOnlyDictionary<string, DateTime?> lastStartedUtc, SyncScheduleOptions o)

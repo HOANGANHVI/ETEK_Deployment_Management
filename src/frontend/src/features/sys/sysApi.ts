@@ -252,5 +252,5 @@ export function instantVn(iso: string | null | undefined): string {
 }
 
 export const DATASET_LABEL: Record<string, string> = {
-  project: "Dự án", solution: "Giải pháp", project_plan: "Kế hoạch dự án (plan)", customer_requirement: "Yêu cầu khách hàng", employee: "Danh sách nhân viên phòng", employee_group: "Danh sách nhóm nhân viên", project_employee: "Nhân sự tham gia dự án",
+  project: "Dự án", solution: "Giải pháp", project_plan: "Kế hoạch dự án (plan)", customer_requirement: "Yêu cầu khách hàng", employee: "Danh sách nhân viên phòng", employee_group: "Danh sách nhóm nhân viên", project_employee: "Nhân sự tham gia dự án", yckh_funnel: "Phễu giá trị YCKH",
 };

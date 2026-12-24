@@ -30,7 +30,7 @@ public sealed class SysSyncService(
     {
         var results = new List<SyncRunResult>();
         // Order matters only for project_plan, which iterates the mirrored projects.
-        foreach (var ds in new[] { SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan })
+        foreach (var ds in new[] { SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.FunnelYckh, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan })
         {
             ct.ThrowIfCancellationRequested();
             results.Add(await SyncDatasetAsync(ds, trigger, ct));
@@ -135,6 +135,7 @@ public sealed class SysSyncService(
             {
                 SysDatasets.Project => await sys.SearchProjectsAsync(page, ct),
                 SysDatasets.Solution => await sys.SearchSolutionsAsync(page, ct),
+                SysDatasets.FunnelYckh => await sys.SearchFunnelYckhAsync(page, ct),
                 _ => await sys.SearchCustomerRequirementsAsync(page, ct),
             };
             run.Pages++;
