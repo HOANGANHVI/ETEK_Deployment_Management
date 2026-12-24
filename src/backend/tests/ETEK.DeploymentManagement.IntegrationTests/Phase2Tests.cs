@@ -32,13 +32,13 @@ public class SchedulerTests
     public void Never_run_datasets_are_due_in_dependency_order()
     {
         var due = SyncScheduler.Due(Now, new Dictionary<string, DateTime?>(), new SyncScheduleOptions { DailyAt = "" });
-        Assert.Equal(["project", "solution", "customer_requirement", "yckh_funnel", "employee", "employee_group", "project_employee", "project_plan"], due);
+        Assert.Equal(["project", "solution", "customer_requirement", "yckh_funnel", "employee", "employee_group", "project_employee", "project_plan", "project_payment"], due);
     }
 
     [Fact]
     public void Default_interval_is_30_minutes()
     {
-        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-29), ["solution"] = Now.AddMinutes(-30), ["customer_requirement"] = Now.AddMinutes(-5), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddHours(-3) };
+        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-29), ["solution"] = Now.AddMinutes(-30), ["customer_requirement"] = Now.AddMinutes(-5), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddHours(-3), ["project_payment"] = Now.AddMinutes(-1) };
         Assert.Equal(["solution", "project_plan"], SyncScheduler.Due(Now, last, new SyncScheduleOptions { DailyAt = "" }));
     }
 
@@ -46,7 +46,7 @@ public class SchedulerTests
     public void Each_dataset_can_have_its_own_interval()
     {
         var o = new SyncScheduleOptions { DailyAt = "", DatasetIntervalMinutes = { ["customer_requirement"] = 240, ["project"] = 5 } };
-        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-6), ["solution"] = Now.AddMinutes(-6), ["customer_requirement"] = Now.AddMinutes(-100), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-6), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-6) };
+        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-6), ["solution"] = Now.AddMinutes(-6), ["customer_requirement"] = Now.AddMinutes(-100), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-6), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-6), ["project_payment"] = Now.AddMinutes(-1) };
         Assert.Equal(["project"], SyncScheduler.Due(Now, last, o));
     }
 
@@ -54,7 +54,7 @@ public class SchedulerTests
     public void A_failed_attempt_counts_as_an_attempt_so_it_is_not_retried_in_a_tight_loop()
     {
         // lastStarted is the START of the latest attempt regardless of outcome.
-        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-1), ["solution"] = Now.AddMinutes(-1), ["customer_requirement"] = Now.AddMinutes(-1), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-1) };
+        var last = new Dictionary<string, DateTime?> { ["project"] = Now.AddMinutes(-1), ["solution"] = Now.AddMinutes(-1), ["customer_requirement"] = Now.AddMinutes(-1), ["yckh_funnel"] = Now.AddMinutes(-1), ["employee"] = Now.AddMinutes(-1), ["employee_group"] = Now.AddMinutes(-1), ["project_employee"] = Now.AddMinutes(-1), ["project_plan"] = Now.AddMinutes(-1), ["project_payment"] = Now.AddMinutes(-1) };
         Assert.Empty(SyncScheduler.Due(Now, last, new SyncScheduleOptions { DailyAt = "" }));
     }
 

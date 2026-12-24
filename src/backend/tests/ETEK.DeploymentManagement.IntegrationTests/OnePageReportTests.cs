@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Xml.Linq;
+using ETEK.DeploymentManagement.Infrastructure.Sync;
 using ETEK.DeploymentManagement.Infrastructure.Persistence;
 using ETEK.DeploymentManagement.Infrastructure.Sheets;
 using Microsoft.AspNetCore.Hosting;
@@ -155,5 +156,48 @@ public sealed class OnePageReportTests : IDisposable
         var xml = XDocument.Load(sheet);
         Assert.Contains("X.GP.2026.0002", xml.Root!.Value);
         Assert.DoesNotContain(xml.Descendants(), x => x.Name.LocalName == "f");
+    }
+
+    [Fact]
+    public async Task Revenue_comes_from_SYS_collections_of_projects_started_in_the_year_both_as_actual_collection_and_by_acceptance()
+    {
+        var t = new DateTime(2026, 12, 2, 3, 0, 0, DateTimeKind.Utc);
+        string Pay(string id, string models) => "{\"ProjectId\":\"" + id + "\",\"Models\":[" + models + "]}";
+        const string Advance = """{"Name":"Tạm ứng","PlanAmount":100000000,"Collected":100000000}""";
+        using (var c = _db.NewContext())
+        {
+            SysRecord R(string ds, string id, string json) => new() { Dataset = ds, SysId = id, PayloadJson = json, PayloadHash = ds + id, FirstSeenAt = t, LastSeenAt = t, LastChangedAt = t };
+            c.SysRecords.AddRange(
+                R("project", "p1", """{"Id":"p1","Code":"P-1","Name":"Xong","SaleNoVAT":1,"DateFrom":"2026-03-01T00:00:00"}"""),
+                R("project", "p2", """{"Id":"p2","Code":"P-2","Name":"Chưa nghiệm thu","SaleNoVAT":1,"DateFrom":"2026-05-01T00:00:00"}"""),
+                R("project", "p3", """{"Id":"p3","Code":"P-3","Name":"Năm trước","SaleNoVAT":1,"DateFrom":"2025-12-01T00:00:00"}"""),
+                R("project", "p4", """{"Id":"p4","Code":"P-4","Name":"Chưa đọc được","SaleNoVAT":1,"DateFrom":"2026-06-01T00:00:00"}"""),
+                R("project_payment", "p1", Pay("p1", Advance + """,{"Name":"Thanh toán nghiệm thu/ quyết toán","PlanAmount":50000000,"Collected":50000000}""")),
+                R("project_payment", "p2", Pay("p2", Advance + """,{"Name":"Thanh toán nghiệm thu/ quyết toán","PlanAmount":50000000,"Collected":0}""")),
+                R("project_payment", "p3", Pay("p3", """{"Name":"Tạm ứng","PlanAmount":999,"Collected":999}""")));
+            c.SaveChanges();
+        }
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.ConfigureServices(s => { s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext()); });
+        });
+        var r = await f.CreateClient().GetFromJsonAsync<JsonElement>("/api/sys/report/one-page?year=2026");
+        var s = r.GetProperty("sections")[0];
+        Assert.Equal("250.000.000 VNĐ", Kpi(s, "Doanh thu ghi nhận (thực thu)"));   // p1 150M + p2 100M; p3 started in 2025 and p4 has no payment record
+        Assert.Equal("150.000.000 VNĐ", Kpi(s, "Doanh thu ghi nhận theo nghiệm thu (1 DA)"));   // only p1 has its acceptance milestone collected
+        Assert.Contains(r.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("1 dự án bắt đầu năm 2026 chưa đọc được tiến độ thu tiền"));
+    }
+
+    [Fact]
+    public void The_payment_response_is_stored_slim_with_collected_money_summed_over_the_five_actual_amounts()
+    {
+        using var d = JsonDocument.Parse("""{"PaymentModels":[{"Id":"x","Name":"Tạm ứng","PlanPaymentDate":"2026-06-01T00:00:00","PlanAmount":100,"PaymentCondition":"secret-ish","ActualPaymentDate1":"2026-05-26T00:00:00","ActualAmount1":40,"ActualPaymentDate2":"2026-06-02T00:00:00","ActualAmount2":10,"ActualAmount3":0}],"TotalPlanAmount":100,"ActualPlanAmount":50}""");
+        var json = SysSyncService.SlimPayments("p1", d.RootElement, out var n);
+        Assert.Equal(1, n);
+        Assert.DoesNotContain("PaymentCondition", json);
+        using var o = JsonDocument.Parse(json);
+        var m = o.RootElement.GetProperty("Models")[0];
+        Assert.Equal((50.0, "2026-06-02T00:00:00", 50.0), (m.GetProperty("Collected").GetDouble(), m.GetProperty("LastPaymentDate").GetString(), o.RootElement.GetProperty("ActualPlanAmount").GetDouble()));
     }
 }

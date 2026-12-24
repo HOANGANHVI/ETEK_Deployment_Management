@@ -16,7 +16,9 @@ public static class SysDatasets
     public const string ProjectEmployee = "project_employee";
     /// <summary>The department's value funnel (SYS report API reportsalegroup/GetChiTiet, RowType PIPELINE_ALL): one record per customer requirement with its funnel step 0-7 and value (D-027).</summary>
     public const string FunnelYckh = "yckh_funnel";
-    public static readonly IReadOnlyList<string> All = [Project, Solution, ProjectPlan, CustomerRequirement, Employee, EmployeeGroup, ProjectEmployee, FunnelYckh];
+    /// <summary>One record per project (SysId = project id): the payment milestones of Payment/SearchPaymentModel, kept slim.</summary>
+    public const string ProjectPayment = "project_payment";
+    public static readonly IReadOnlyList<string> All = [Project, Solution, ProjectPlan, CustomerRequirement, Employee, EmployeeGroup, ProjectEmployee, FunnelYckh, ProjectPayment];
 }
 
 public static class SyncStatuses

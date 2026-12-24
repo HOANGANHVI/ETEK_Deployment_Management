@@ -47,7 +47,7 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
             today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             departments.Select(d => new ReportDepartment(d.Id, d.Name, d.N, selected.Contains(d.Id))).ToList(),
             [
-                await Projects(projectSheet.Available ? ManualSheets.Projects(projectSheet.Rows) : null, notes, ct),
+                await Projects(projectSheet.Available ? ManualSheets.Projects(projectSheet.Rows) : null, notes, y, warnings, ct),
                 await Solutions(y, today, notes, ct),
                 Requirements(ofYear.Where(r => Str(r.E, "DepartmentReceive") is { } d && selected.Contains(d)).Select(r => r.E).ToList(), y),
                 .. await FunnelSection(y, today, warnings, ct),
@@ -153,7 +153,7 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
         ]);
     }
 
-    private async Task<ReportSection> Projects(IReadOnlyList<ManualProject>? manual, IReadOnlyDictionary<string, LateNote> notes, CancellationToken ct)
+    private async Task<ReportSection> Projects(IReadOnlyList<ManualProject>? manual, IReadOnlyDictionary<string, LateNote> notes, int year, List<string> warnings, CancellationToken ct)
     {
         var projects = await All((p, c) => queries.ListProjectsAsync(null, p, SysDataQueries.MaxPageSize, "code", "asc", null, null, c), ct);
         var late = await All((p, c) => queries.ListPlanItemsAsync(null, ProvisionalStatusRules.Overdue, null, null, p, SysDataQueries.MaxPageSize, null, null, c), ct);
@@ -161,12 +161,13 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
         var payloads = (await Payloads(SysDatasets.Project, ct)).ToDictionary(r => r.Id, r => r.E);
         var sales = payloads.Values.Select(e => (Dept: Str(e, "PhongKinhDoanName") ?? NoSales, Value: Num(e, "SaleNoVAT"), Revenue: Num(e, "DoanhThuGhiNhan"))).ToList();
         var sheet = FromSheet(manual);
+        var revenue = await RevenueFromSys(payloads, year, warnings, ct);
         var overdue = projects.Where(p => p.Plan.State == "HasOverdue").OrderByDescending(p => maxLate.GetValueOrDefault(p.Id)).ToList();
         return new ReportSection("DỰ ÁN",
             [
                 new("Tổng số DA", projects.Count.ToString(Vi)),
                 new("Giá trị bán (chưa VAT)", Money(sales.Sum(s => s.Value)), "green"),
-                sheet.Kpi,
+                .. (revenue ?? [sheet.Kpi]),
                 new("Hoàn thành kế hoạch", projects.Count(p => p.Plan.State == ProvisionalStatusRules.Completed).ToString(Vi), "green"),
                 new("Đang thực hiện", projects.Count(p => p.Plan.State == "InProgress").ToString(Vi), "amber"),
                 new("DA có việc trễ", overdue.Count.ToString(Vi), "red"),
@@ -181,6 +182,32 @@ public sealed class OnePageReportBuilder(AppDbContext db, ISysDataQueries querie
                 sales.GroupBy(s => s.Dept).Select(g => new ReportBarRow(g.Key, [Math.Round(g.Sum(s => s.Value) / 1e9, 1)])).Where(r => r.Values[0] > 0).OrderByDescending(r => r.Values[0]).ToList()), .. sheet.Charts],
             [new("DỰ ÁN CHẬM TIẾN ĐỘ", ["STT", "MÃ DA", "TÊN DA", "PIC", "SỐ NGÀY TRỄ", "NGUYÊN NHÂN", "HÀNH ĐỘNG"],
                 overdue.Select((p, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), p.Code ?? "", p.Name ?? "", p.QldaName ?? "", maxLate.GetValueOrDefault(p.Id).ToString(Vi), Note(notes, p.Code).Cause, Note(notes, p.Code).Action]).ToList())]);
+    }
+
+    /// <summary>
+    /// Revenue from SYS payment milestones (D-028), for the department's projects whose start date (DateFrom) is in the year, in two readings:
+    /// 1) actual collection: every amount collected so far is added; 2) by acceptance: a project's collected money counts only once its
+    /// "nghiệm thu / quyết toán" milestone is fully collected (PROVISIONAL reading of "nghiệm thu xong mới tính"). Null = no payment data yet (the sheet is used).
+    /// </summary>
+    private async Task<ReportKpi[]?> RevenueFromSys(Dictionary<string, JsonElement> projects, int year, List<string> warnings, CancellationToken ct)
+    {
+        var pay = (await Payloads(SysDatasets.ProjectPayment, ct)).ToDictionary(r => r.Id, r => r.E);
+        if (pay.Count == 0) { warnings.Add("Chưa có dữ liệu tiến độ thu tiền từ SYS (chưa đồng bộ); doanh thu lấy từ Google Sheet."); return null; }
+        var prefix = year.ToString(CultureInfo.InvariantCulture);
+        var ofYear = projects.Where(p => Str(p.Value, "DateFrom")?.StartsWith(prefix, StringComparison.Ordinal) == true).ToList();
+        var missing = ofYear.Count(p => !pay.ContainsKey(p.Key));
+        if (missing > 0) warnings.Add($"{missing} dự án bắt đầu năm {year} chưa đọc được tiến độ thu tiền từ SYS.");
+        double actual = 0, accepted = 0; int acceptedProjects = 0;
+        foreach (var (id, _) in ofYear)
+        {
+            if (!pay.TryGetValue(id, out var e) || !e.TryGetProperty("Models", out var models) || models.ValueKind != JsonValueKind.Array) continue;
+            var ms = models.EnumerateArray().ToList();
+            var total = ms.Sum(m => Num(m, "Collected"));
+            actual += total;
+            if (ms.Any(m => (Str(m, "Name") ?? "").Contains("nghiệm thu", StringComparison.OrdinalIgnoreCase) && Num(m, "PlanAmount") > 0 && Num(m, "Collected") >= Num(m, "PlanAmount") - 1))
+            { accepted += total; acceptedProjects++; }
+        }
+        return [new("Doanh thu ghi nhận (thực thu)", Money(actual), "blue"), new($"Doanh thu ghi nhận theo nghiệm thu ({acceptedProjects} DA)", Money(accepted), "blue")];
     }
 
     private static LateNote Note(IReadOnlyDictionary<string, LateNote> notes, string? code) =>

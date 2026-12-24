@@ -30,7 +30,7 @@ public sealed class SysSyncService(
     {
         var results = new List<SyncRunResult>();
         // Order matters only for project_plan, which iterates the mirrored projects.
-        foreach (var ds in new[] { SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.FunnelYckh, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan })
+        foreach (var ds in new[] { SysDatasets.Project, SysDatasets.Solution, SysDatasets.CustomerRequirement, SysDatasets.FunnelYckh, SysDatasets.Employee, SysDatasets.EmployeeGroup, SysDatasets.ProjectEmployee, SysDatasets.ProjectPlan, SysDatasets.ProjectPayment })
         {
             ct.ThrowIfCancellationRequested();
             results.Add(await SyncDatasetAsync(ds, trigger, ct));
@@ -78,6 +78,7 @@ public sealed class SysSyncService(
             else if (dataset == SysDatasets.Employee) await SyncEmployeesAsync(run, ct);
             else if (dataset == SysDatasets.EmployeeGroup) await SyncEmployeeGroupsAsync(run, ct);
             else if (dataset == SysDatasets.ProjectEmployee) await SyncProjectEmployeesAsync(run, ct);
+            else if (dataset == SysDatasets.ProjectPayment) await SyncProjectPaymentsAsync(run, ct);
             else await SyncPagedAsync(run, dataset, ct);
         }
         catch (SysIntegrationException e) { Fail(run, e.Code, e.Message); }
@@ -260,6 +261,65 @@ public sealed class SysSyncService(
             run.Status = SyncStatuses.Partial; run.ErrorCode = "PartialFailures";
             run.ErrorMessage = $"{failed} of {projectIds.Count} project employee requests failed (first error: {firstCode}).";
         }
+    }
+
+    // ---- collection milestones of each project: one slim record per project (SysId = project id) ----
+    // Kept: milestone name, planned date/amount, collected amount (sum of the five actual amounts) and the last actual date. Nothing else is stored.
+    // A project whose read fails keeps its previous record; the run is Partial and says so.
+    private async Task SyncProjectPaymentsAsync(SyncRun run, CancellationToken ct)
+    {
+        var projectIds = await db.SysRecords.Where(r => r.Dataset == SysDatasets.Project).Select(r => r.SysId).OrderBy(x => x).ToListAsync(ct);
+        if (projectIds.Count == 0) { Fail(run, "DependencyMissing", "No projects are mirrored yet; sync 'project' first."); return; }
+        var failed = 0; string? firstCode = null;
+        foreach (var pid in projectIds)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Guid.TryParse(pid, out _)) { run.SkippedNoId++; continue; }
+            try
+            {
+                var root = await sys.GetProjectPaymentsAsync(pid, ct);
+                if (root is not { } r) continue;
+                run.Pages++;
+                await UpsertAsync(run, SysDatasets.ProjectPayment, [(pid, pid, SlimPayments(pid, r, out var n))], ct);
+                run.Fetched += n;
+            }
+            catch (SysIntegrationException e) when (e.Code is not (SysIntegrationException.NotConfigured or SysIntegrationException.AuthFailed or SysIntegrationException.Disabled))
+            { failed++; firstCode ??= e.Code; }
+        }
+        if (failed == projectIds.Count) Fail(run, firstCode ?? "HttpError", $"All {failed} project payment requests failed.");
+        else if (failed > 0)
+        {
+            run.Status = SyncStatuses.Partial; run.ErrorCode = "PartialFailures";
+            run.ErrorMessage = $"{failed} of {projectIds.Count} project payment requests failed (first error: {firstCode}).";
+        }
+    }
+
+    public static string SlimPayments(string projectId, JsonElement root, out int models)
+    {
+        static double Num(JsonElement e, string k) => SysJson.Prop(e, k) is { ValueKind: JsonValueKind.Number } v && v.TryGetDouble(out var d) ? d : 0;
+        var list = new System.Text.Json.Nodes.JsonArray();
+        if (SysJson.Prop(root, "PaymentModels") is { ValueKind: JsonValueKind.Array } arr)
+            foreach (var m in arr.EnumerateArray())
+            {
+                if (m.ValueKind != JsonValueKind.Object) continue;
+                double collected = 0; string? last = null;
+                for (var i = 1; i <= 5; i++)
+                {
+                    collected += Num(m, "ActualAmount" + i);
+                    var d = SysJson.Str(m, "ActualPaymentDate" + i);
+                    if (d is not null && (last is null || string.CompareOrdinal(d, last) > 0)) last = d;
+                }
+                list.Add(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["Name"] = SysJson.Str(m, "Name"), ["PlanPaymentDate"] = SysJson.Str(m, "PlanPaymentDate"), ["PlanAmount"] = Num(m, "PlanAmount"),
+                    ["Collected"] = collected, ["LastPaymentDate"] = last,
+                });
+            }
+        models = list.Count;
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["ProjectId"] = projectId, ["TotalPlanAmount"] = Num(root, "TotalPlanAmount"), ["ActualPlanAmount"] = Num(root, "ActualPlanAmount"), ["Models"] = list,
+        }.ToJsonString();
     }
 
     // ---- project plans: one record per SYS project (payload = array of plan items) ----

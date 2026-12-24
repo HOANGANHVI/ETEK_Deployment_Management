@@ -300,6 +300,19 @@ public class SysClientTests
     }
 
     [Fact]
+    public async Task The_payment_read_posts_to_the_allowed_path_with_the_project_id_and_refuses_a_bad_id()
+    {
+        var h = new ClientHarness();
+        h.Handler.Routes["/api/Payment/SearchPaymentModel"] = _ => FakeSysHandler.Json("""{"PaymentModels":[{"Name":"Tạm ứng","PlanAmount":1}],"TotalPlanAmount":1,"ActualPlanAmount":0}""");
+        var r = await h.Client.GetProjectPaymentsAsync("dbdf7583-a6ab-4721-93e7-dce27ed2a086", default);
+        Assert.Equal(1, r!.Value.GetProperty("PaymentModels").GetArrayLength());
+        var req = Assert.Single(h.Handler.ApiCalls);
+        Assert.Equal("POST", req.Method);
+        Assert.Contains("projectId=dbdf7583-a6ab-4721-93e7-dce27ed2a086", req.Query);
+        await Assert.ThrowsAsync<ArgumentException>(() => h.Client.GetProjectPaymentsAsync("../x", default));
+    }
+
+    [Fact]
     public async Task The_funnel_read_sends_the_dashboard_body_and_reads_ListYCKH_with_its_TotalItem()
     {
         var h = new ClientHarness(o => o.DepartmentId = "dept-1");

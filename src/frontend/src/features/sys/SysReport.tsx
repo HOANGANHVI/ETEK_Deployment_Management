@@ -356,7 +356,7 @@ export function ReportBody({ report }: { report: OnePageReport }) {
               <td width="27%" style={{ textAlign: "center" }}><Total label="Tổng số DA" text={value(da, "Tổng số DA")} /></td>
               <td width="45%" style={{ padding: "0 6px" }}>
                 <Money label="Giá trị bán (chưa VAT)" text={value(da, "Giá trị bán (chưa VAT)")} color="#00a651" />
-                <Money label="Doanh thu ghi nhận" text={value(da, "Doanh thu ghi nhận")} color="#0070c0" />
+                {da.kpis.filter((k) => k.label.startsWith("Doanh thu ghi nhận")).map((k) => <Money key={k.label} label={k.label} text={k.value} color="#0070c0" />)}
               </td>
               <td width="28%" style={{ textAlign: "center" }}><Donut chart={find(da, "donut")} legend={false} /></td>
             </tr></tbody></table>

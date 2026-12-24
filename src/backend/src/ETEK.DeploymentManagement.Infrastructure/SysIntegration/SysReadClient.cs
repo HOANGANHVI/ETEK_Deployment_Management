@@ -27,6 +27,7 @@ public sealed class SysReadClient(
     public const string GroupMembersPathPrefix = "/api/PersonnelGroup/GetEmployeesByGroup/";   // read; suffix must be a GUID
     public const string ProjectEmployeePath = "/api/ProjectEmployee/GetProjectEmployeeByProjectId";   // read; SYS answers POST (GET = 405) with ?projectId={guid}
     public const string FunnelPath = "/api/reportsalegroup/GetChiTiet";   // read (dashboard report). Same family as GetPipelineData/GetFunnelTotalQuotationValue; no write verbs exist here.
+    public const string PaymentPath = "/api/Payment/SearchPaymentModel";   // read (collection milestones of one project); SYS answers POST with ?projectId={guid}
     public const string EmployeeCoefficientPath = "/api/Employees/CoefficientEmployee";   // read. NEVER Employees/UpdateCoefficientEmployee (write).
 
     /// <summary>Static read-only allow-list. Anything else is refused before any network I/O.</summary>
@@ -80,6 +81,12 @@ public sealed class SysReadClient(
         return (await PostAsync(ProjectEmployeePath + "?projectId=" + id.ToString("D"), new JsonObject(), ct)).Items;
     }
 
+    public async Task<JsonElement?> GetProjectPaymentsAsync(string projectId, CancellationToken ct)
+    {
+        if (!Guid.TryParse(projectId, out var id)) throw new ArgumentException("A SYS project id (GUID) is required.", nameof(projectId));
+        return (await PostAsync(PaymentPath + "?projectId=" + id.ToString("D"), new JsonObject(), ct)).Items[0];
+    }
+
     public async Task<IReadOnlyList<JsonElement>> GetPlanItemsByProjectAsync(string sysProjectId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sysProjectId)) throw new ArgumentException("SYS project id is required.", nameof(sysProjectId));
@@ -92,7 +99,8 @@ public sealed class SysReadClient(
     {
         var isGroupMembers = path.StartsWith(GroupMembersPathPrefix, StringComparison.Ordinal) && Guid.TryParse(path.AsSpan(GroupMembersPathPrefix.Length), out _);
         var isProjectEmployee = path.StartsWith(ProjectEmployeePath + "?projectId=", StringComparison.Ordinal) && Guid.TryParse(path.AsSpan(ProjectEmployeePath.Length + "?projectId=".Length), out _);
-        if (!AllowedPaths.Contains(path) && !isGroupMembers && !isProjectEmployee) throw new InvalidOperationException("Endpoint is not on the SYS read-only allow-list.");
+        var isPayment = path.StartsWith(PaymentPath + "?projectId=", StringComparison.Ordinal) && Guid.TryParse(path.AsSpan(PaymentPath.Length + "?projectId=".Length), out _);
+        if (!AllowedPaths.Contains(path) && !isGroupMembers && !isProjectEmployee && !isPayment) throw new InvalidOperationException("Endpoint is not on the SYS read-only allow-list.");
         var o = options.Value;
         if (!o.Enabled) throw new SysIntegrationException(SysIntegrationException.Disabled, "SYS integration is disabled (SysIntegration__Enabled=false).");
         var json = body.ToJsonString();
@@ -139,6 +147,12 @@ public sealed class SysReadClient(
                     {
                         if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("Employees", out var emps) || emps.ValueKind != JsonValueKind.Array)
                             throw new SysIntegrationException(SysIntegrationException.Contract, $"SYS group members response has no Employees array (response contract unconfirmed).");
+                        return new Envelope([doc.RootElement.Clone()], null);
+                    }
+                    if (isPayment)
+                    {
+                        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("PaymentModels", out var pm) || pm.ValueKind != JsonValueKind.Array)
+                            throw new SysIntegrationException(SysIntegrationException.Contract, "SYS payment response has no PaymentModels array (response contract unconfirmed).");
                         return new Envelope([doc.RootElement.Clone()], null);
                     }
                     if (isProjectEmployee)
