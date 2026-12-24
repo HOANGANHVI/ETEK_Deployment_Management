@@ -315,4 +315,60 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Equal((3, 1, 1, 1), (c.GetProperty("total").GetInt32(), c.GetProperty("open").GetInt32(), c.GetProperty("overdue").GetInt32(), c.GetProperty("done").GetInt32()));
         Assert.Equal("ETEK.TASK.NB.26.0183", mine.GetProperty("items")[0].GetProperty("code").GetString());   // overdue first
     }
+
+    private const string Meet1 = "{\"id\":5050,\"code\":\"ETEK.MET.NB.26.0033\",\"name\":\"Tổng kết\",\"meeting_type_name\":\"Họp nội bộ\",\"status\":2,\"status_name\":\"Chốt lịch\",\"location\":\"Phòng lớn\",\"start_date\":\"23/12/2099\",\"start_time\":\"09:30\",\"end_date\":\"23/12/2099\",\"end_time\":\"11:20\",\"duration_minutes\":110,\"company_members\":[{\"employee_id\":1783,\"name\":\"Vũ Hoàng Giang\",\"role\":\"Thành viên\",\"attendance_status\":\"pending\"},{\"employee_id\":9,\"name\":\"Người khác\"},{\"employee_id\":1783,\"name\":\"Trùng\"}]}";
+    private const string Meet2 = "{\"id\":5051,\"code\":\"ETEK.MET.NB.26.0034\",\"name\":\"Đã qua\",\"status\":2,\"start_date\":\"01/01/2020\",\"start_time\":\"09:00\",\"end_date\":\"01/01/2020\",\"end_time\":\"10:00\",\"company_members\":[{\"employee_id\":1783,\"name\":\"Vũ Hoàng Giang\"}]}";
+    private const string Meet3 = "{\"id\":5052,\"code\":\"ETEK.MET.NB.26.0035\",\"name\":\"Hủy\",\"status\":4,\"status_name\":\"Hủy\",\"start_date\":\"01/01/2099\",\"start_time\":\"09:00\",\"end_date\":\"01/01/2099\",\"end_time\":\"10:00\",\"company_members\":[{\"employee_id\":1783,\"name\":\"Vũ Hoàng Giang\"}]}";
+
+    [Fact]
+    public void HRM_meetings_are_read_with_their_members_once_each()
+    {
+        var (items, last) = ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient.ParseMeetings("{\"data\":[" + Meet1 + "],\"meta\":{\"last_page\":4}}");
+        var m = Assert.Single(items);
+        Assert.Equal((4, "5050", 110, new DateOnly(2099, 12, 23)), (last, m.HrmMeetingId, m.DurationMinutes, m.StartDate));
+        Assert.Equal(["1783", "9"], m.Members.Select(x => x.EmployeeHrmId));   // the duplicate member is dropped
+    }
+
+    [Fact]
+    public void A_cancelled_meeting_is_cancelled_otherwise_the_end_time_in_Vietnam_decides_upcoming_or_past()
+    {
+        var now = new DateTime(2026, 12, 24, 10, 0, 0);
+        var d = new DateOnly(2026, 12, 24);
+        Assert.Equal("Cancelled", HrmMeetingState.Of(4, d, "17:00", d, now));
+        Assert.Equal("Upcoming", HrmMeetingState.Of(2, d, "10:30", d, now));
+        Assert.Equal("Past", HrmMeetingState.Of(2, d, "09:30", d, now));
+        Assert.Equal("Upcoming", HrmMeetingState.Of(2, null, null, null, now));
+    }
+
+    [Fact]
+    public async Task Meeting_import_is_idempotent_and_meetings_show_only_through_an_approved_link()
+    {
+        SeedSys();
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("Credentials:Key", "k"); b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test"); b.UseSetting("HrmIntegration:Token", "t-0123456789");
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext());
+                s.AddHttpClient("hrm").ConfigurePrimaryHttpMessageHandler(() => new StubFn(r => "{\"data\":[" + Meet1 + "," + Meet2 + "," + Meet3 + "],\"meta\":{\"last_page\":1}}"));
+            });
+        });
+        var http = f.CreateClient();
+        var r = await (await http.SendAsync(Post("/api/hrm/meetings/import"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((1, 3, 3), (r.GetProperty("pages").GetInt32(), r.GetProperty("fetched").GetInt32(), r.GetProperty("added").GetInt32()));
+        r = await (await http.SendAsync(Post("/api/hrm/meetings/import"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((0, 3), (r.GetProperty("added").GetInt32(), r.GetProperty("updated").GetInt32()));
+        using (var c = _db.NewContext()) Assert.Equal(4, c.HrmMeetingMembers.Count());   // no duplicated members after a second import
+
+        var none = await http.GetFromJsonAsync<JsonElement>("/api/hrm/meetings?sysEmployeeId=s-giang");
+        Assert.False(none.GetProperty("linked").GetBoolean()); Assert.Equal(0, none.GetProperty("items").GetArrayLength());
+
+        await http.SendAsync(Post("/api/hrm/employee-links/propose", new { employees = new[] { new { id = "1783", name = "Vũ Hoàng Giang" } } }));
+        await http.SendAsync(Post("/api/hrm/employee-links/1783/approve"));
+        var mine = await http.GetFromJsonAsync<JsonElement>("/api/hrm/meetings?sysEmployeeId=s-giang");
+        var c2 = mine.GetProperty("counts");
+        Assert.Equal((3, 1, 1, 1), (c2.GetProperty("total").GetInt32(), c2.GetProperty("upcoming").GetInt32(), c2.GetProperty("past").GetInt32(), c2.GetProperty("cancelled").GetInt32()));
+        Assert.Equal("ETEK.MET.NB.26.0033", mine.GetProperty("items")[0].GetProperty("code").GetString());   // upcoming first
+    }
 }

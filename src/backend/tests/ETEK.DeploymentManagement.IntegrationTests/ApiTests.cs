@@ -128,7 +128,7 @@ public class ApiTests : IDisposable
         var writes = routes.Where(r => r.Methods.Any(m => m != "GET")).ToList();
         // manual sync needs the admin key or the same access as reading; page refresh only reads SYS into the local mirror;
         // /api/hrm/employee-links only edit the LOCAL HRM↔SYS employee mapping (D-026) and never call SYS or HRM
-        Assert.Equal(["/api/hrm/employee-links/import-from-hrm", "/api/hrm/employee-links/propose", "/api/hrm/employee-links/{hrmId}/approve", "/api/hrm/employee-links/{hrmId}/reject", "/api/hrm/tasks/import", "/api/hrm/token", "/api/sync/run", "/api/sys-account", "/api/sys/refresh", "/api/sys/sync-now"], writes.Select(w => w.Path.TrimEnd('/')).OrderBy(p => p, StringComparer.Ordinal));
+        Assert.Equal(["/api/hrm/employee-links/import-from-hrm", "/api/hrm/employee-links/propose", "/api/hrm/employee-links/{hrmId}/approve", "/api/hrm/employee-links/{hrmId}/reject", "/api/hrm/meetings/import", "/api/hrm/tasks/import", "/api/hrm/token", "/api/sync/run", "/api/sys-account", "/api/sys/refresh", "/api/sys/sync-now"], writes.Select(w => w.Path.TrimEnd('/')).OrderBy(p => p, StringComparer.Ordinal));
     }
 
     // ---------- reads ----------

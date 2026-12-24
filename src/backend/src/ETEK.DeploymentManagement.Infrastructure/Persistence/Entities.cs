@@ -115,6 +115,37 @@ public sealed class HrmTask
     public DateTime LastSeenAt { get; set; }
 }
 
+/// <summary>An HRM meeting mirrored read-only (D-026). Linked to SYS people only through members whose HRM id has an approved hrm_employee_link.</summary>
+public sealed class HrmMeeting
+{
+    public required string HrmMeetingId { get; set; }
+    public string? Code { get; set; }
+    public string? Name { get; set; }
+    public string? TypeName { get; set; }
+    public int? StatusCode { get; set; }
+    public string? StatusName { get; set; }
+    public string? Location { get; set; }
+    public string? RoomName { get; set; }
+    public DateOnly? StartDate { get; set; }
+    public string? StartTime { get; set; }
+    public DateOnly? EndDate { get; set; }
+    public string? EndTime { get; set; }
+    public int? DurationMinutes { get; set; }
+    public string? CustomerName { get; set; }
+    public string? Creator { get; set; }
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+public sealed class HrmMeetingMember
+{
+    public required string HrmMeetingId { get; set; }
+    public required string EmployeeHrmId { get; set; }
+    public string? Name { get; set; }
+    public string? Role { get; set; }
+    public string? AttendanceStatus { get; set; }
+}
+
 /// <summary>The SYS sign-in saved from the app (single row). The password is encrypted and never returned by any API.</summary>
 public sealed class SysCredential
 {

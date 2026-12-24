@@ -105,6 +105,15 @@ export interface HrmTaskRow {
 export interface HrmEmployeeTasks { linked: boolean; counts: HrmTaskCounts; lastImportedAt: string | null; items: HrmTaskRow[] }
 export interface HrmTaskSummary { counts: HrmTaskCounts; assignees: number; linkedAssignees: number; lastImportedAt: string | null }
 export interface HrmTaskImport { pages: number; fetched: number; added: number; updated: number; complete: boolean; stoppedBy: string | null }
+export type HrmMeetingState = "Upcoming" | "Past" | "Cancelled";
+export interface HrmMeetingCounts { total: number; upcoming: number; past: number; cancelled: number }
+export interface HrmMeetingRow {
+  hrmMeetingId: string; code: string | null; name: string | null; typeName: string | null; statusName: string | null; state: HrmMeetingState; startDate: string | null; startTime: string | null;
+  endDate: string | null; endTime: string | null; durationMinutes: number | null; location: string | null; roomName: string | null; customerName: string | null; creator: string | null;
+  role: string | null; attendanceStatus: string | null; memberCount: number;
+}
+export interface HrmEmployeeMeetings { linked: boolean; counts: HrmMeetingCounts; lastImportedAt: string | null; items: HrmMeetingRow[] }
+export interface HrmMeetingSummary { counts: HrmMeetingCounts; participants: number; linkedParticipants: number; lastImportedAt: string | null }
 export interface HrmTokenStatus { configured: boolean; source: "app" | "env" | "none"; updatedAt: string | null; rejected: boolean; canSave: boolean }
 export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
 export interface RefreshResult { changed: boolean; error: string | null }
@@ -176,6 +185,9 @@ export const sysApi = {
   hrmTasks: (sysEmployeeId: string) => get<HrmEmployeeTasks>("/api/hrm/tasks", { sysEmployeeId }),
   hrmTaskSummary: () => get<HrmTaskSummary>("/api/hrm/tasks/summary"),
   hrmImportTasks: () => send<HrmTaskImport>("POST", "/api/hrm/tasks/import"),
+  hrmMeetings: (sysEmployeeId: string) => get<HrmEmployeeMeetings>("/api/hrm/meetings", { sysEmployeeId }),
+  hrmMeetingSummary: () => get<HrmMeetingSummary>("/api/hrm/meetings/summary"),
+  hrmImportMeetings: () => send<HrmTaskImport>("POST", "/api/hrm/meetings/import"),
   hrmImport: () => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/import-from-hrm"),
   hrmApprove: (hrmId: string, sysEmployeeId?: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/approve`, { sysEmployeeId: sysEmployeeId ?? null }),
   hrmReject: (hrmId: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/reject`),

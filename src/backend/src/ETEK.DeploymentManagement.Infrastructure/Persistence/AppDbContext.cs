@@ -13,6 +13,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<SysCredential> SysCredentials => Set<SysCredential>();
     public DbSet<HrmToken> HrmTokens => Set<HrmToken>();
     public DbSet<HrmTask> HrmTasks => Set<HrmTask>();
+    public DbSet<HrmMeeting> HrmMeetings => Set<HrmMeeting>();
+    public DbSet<HrmMeetingMember> HrmMeetingMembers => Set<HrmMeetingMember>();
     public DbSet<HrmEmployeeLink> HrmEmployeeLinks => Set<HrmEmployeeLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -38,6 +40,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.PayloadHash).HasMaxLength(64);
             b.HasIndex(x => new { x.SysRecordId, x.CapturedAt });
             b.HasOne<SysRecord>().WithMany().HasForeignKey(x => x.SysRecordId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<HrmMeeting>(b =>
+        {
+            b.ToTable("hrm_meeting");
+            b.HasKey(x => x.HrmMeetingId);
+            b.Property(x => x.HrmMeetingId).HasMaxLength(64);
+            b.Property(x => x.Code).HasMaxLength(64);
+            b.Property(x => x.Name).HasMaxLength(1000);
+            b.Property(x => x.TypeName).HasMaxLength(256);
+            b.Property(x => x.StatusName).HasMaxLength(128);
+            b.Property(x => x.Location).HasMaxLength(500);
+            b.Property(x => x.RoomName).HasMaxLength(256);
+            b.Property(x => x.StartTime).HasMaxLength(16);
+            b.Property(x => x.EndTime).HasMaxLength(16);
+            b.Property(x => x.CustomerName).HasMaxLength(500);
+            b.Property(x => x.Creator).HasMaxLength(300);
+        });
+        modelBuilder.Entity<HrmMeetingMember>(b =>
+        {
+            b.ToTable("hrm_meeting_member");
+            b.HasKey(x => new { x.HrmMeetingId, x.EmployeeHrmId });
+            b.Property(x => x.HrmMeetingId).HasMaxLength(64);
+            b.Property(x => x.EmployeeHrmId).HasMaxLength(64);
+            b.Property(x => x.Name).HasMaxLength(300);
+            b.Property(x => x.Role).HasMaxLength(128);
+            b.Property(x => x.AttendanceStatus).HasMaxLength(64);
+            b.HasIndex(x => x.EmployeeHrmId);
         });
         modelBuilder.Entity<HrmTask>(b =>
         {

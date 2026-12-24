@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddHttpClient(ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient.ClientName).ConfigureHttpClient((sp, c) => c.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<ETEK.DeploymentManagement.Infrastructure.Hrm.HrmIntegrationOptions>>().Value.RequestTimeoutSeconds));
         services.AddScoped<ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient>();
         services.AddScoped<ETEK.DeploymentManagement.Infrastructure.Hrm.HrmTaskService>();
+        services.AddScoped<ETEK.DeploymentManagement.Infrastructure.Hrm.HrmMeetingService>();
         services.AddOptions<SheetsOptions>().Bind(configuration.GetSection(SheetsOptions.SectionName));
         services.AddHttpClient("sheets");
         services.AddSingleton<ISheetSource, HttpSheetSource>();

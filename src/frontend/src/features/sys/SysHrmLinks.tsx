@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Card, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader, Tabs } from "../../shared/components/ui";
 import { CodeDonut } from "./SysCharts";
-import { ApiError, instantVn, sysApi, sysDate, useAsync, type HrmLinkRow, type HrmLinkStatus, type HrmTaskState } from "./sysApi";
+import { ApiError, instantVn, sysApi, sysDate, useAsync, type HrmLinkRow, type HrmLinkStatus, type HrmMeetingState, type HrmTaskState } from "./sysApi";
 
 type Tone = "green" | "red" | "amber" | "blue" | "gray";
 const STATUS: Record<HrmLinkStatus, { label: string; tone: Tone }> = {
@@ -71,36 +71,60 @@ const TASK_STATE: Record<HrmTaskState, { label: string; tone: "red" | "blue" | "
   Overdue: { label: "Quá hạn", tone: "red" }, Open: { label: "Đang mở", tone: "blue" }, Done: { label: "Hoàn thành", tone: "green" },
 };
 
-/** HRM tasks of one SYS employee, shown only through a link a person approved. Read-only: the person keeps updating tasks in HRM. */
+const MEETING_STATE: Record<HrmMeetingState, { label: string; tone: "red" | "blue" | "green" | "gray" }> = {
+  Upcoming: { label: "Sắp diễn ra", tone: "blue" }, Past: { label: "Đã diễn ra", tone: "green" }, Cancelled: { label: "Đã hủy", tone: "gray" },
+};
+
+type WorkRow = { key: string; kind: "task" | "meeting"; sort: number; code: string; title: string; status: string; badge: { label: string; tone: string }; start: string | null; due: string | null; extra: string };
+
+/**
+ * HRM tasks and meetings of one SYS employee, shown only through a link a person approved. Read-only: people keep updating in HRM.
+ * Every row is marked "(HRM)" and highlighted blue so it is never mistaken for SYS data.
+ */
 export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
-  const res = useAsync(() => sysApi.hrmTasks(sysEmployeeId), [sysEmployeeId]);
-  if (res.loading) return <Card title="Công việc trên HRM"><LoadingState label="Đang tải…" /></Card>;
-  if (res.error || !res.data) return <Card title="Công việc trên HRM"><ErrorState message={res.error?.message ?? "Lỗi"} onRetry={res.reload} /></Card>;
-  const d = res.data;
-  if (!d.linked) return (
-    <Card title="Công việc trên HRM">
-      <EmptyState title="Chưa nối với nhân viên HRM" hint="Duyệt ánh xạ nhân viên này ở trang Ánh xạ nhân viên HRM thì công việc HRM mới hiện ở đây." />
+  const res = useAsync(() => Promise.all([sysApi.hrmTasks(sysEmployeeId), sysApi.hrmMeetings(sysEmployeeId)]), [sysEmployeeId]);
+  const [tab, setTab] = useState<"all" | "task" | "meeting">("all");
+  if (res.loading) return <Card title="Công việc & lịch họp (HRM)"><LoadingState label="Đang tải…" /></Card>;
+  if (res.error || !res.data) return <Card title="Công việc & lịch họp (HRM)"><ErrorState message={res.error?.message ?? "Lỗi"} onRetry={res.reload} /></Card>;
+  const [t, m] = res.data;
+  if (!t.linked && !m.linked) return (
+    <Card title="Công việc & lịch họp (HRM)">
+      <EmptyState title="Chưa nối với nhân viên HRM" hint="Duyệt ánh xạ nhân viên này ở trang Ánh xạ nhân viên HRM thì công việc và lịch họp HRM mới hiện ở đây." />
       <Link className="btn" to="/hrm-links">Mở trang ánh xạ</Link>
     </Card>
   );
-  const c = d.counts;
+  const taskOrder = { Overdue: 0, Open: 1, Done: 2 } as const;
+  const meetingOrder = { Upcoming: 0, Past: 1, Cancelled: 2 } as const;
+  const rows: WorkRow[] = [
+    ...t.items.map((x, i): WorkRow => ({ key: "t" + x.hrmTaskId, kind: "task", sort: taskOrder[x.state] * 100000 + i, code: x.code ?? x.hrmTaskId, title: x.title ?? "—", status: x.statusText ?? "—",
+      badge: TASK_STATE[x.state], start: x.startDate, due: x.dueDate ? sysDate(x.dueDate) + (x.dueTime ? " " + x.dueTime : "") : null, extra: x.solutionCode ?? x.prospectiveProjectCode ?? "—" })),
+    ...m.items.map((x, i): WorkRow => ({ key: "m" + x.hrmMeetingId, kind: "meeting", sort: meetingOrder[x.state] * 100000 + i, code: x.code ?? x.hrmMeetingId, title: x.name ?? "—", status: x.statusName ?? "—",
+      badge: MEETING_STATE[x.state], start: x.startDate, due: x.startDate ? sysDate(x.startDate) + (x.startTime ? " " + x.startTime : "") : null, extra: x.roomName ?? x.location ?? "—" })),
+  ];
+  const shown = rows.filter((r) => tab === "all" || r.kind === tab).sort((a, b) => a.sort - b.sort);
+  const tc = t.counts, mc = m.counts;
   return (
-    <Card title="Công việc trên HRM" subtitle={`${c.total} việc · đọc từ HRM ${instantVn(d.lastImportedAt)}`}>
+    <Card title="Công việc & lịch họp (HRM)" subtitle={`${tc.total} việc · ${mc.total} cuộc họp · đọc từ HRM ${instantVn(t.lastImportedAt ?? m.lastImportedAt)}`}>
       <div className="kpi-row">
-        <KpiCard label="Tổng việc" value={c.total} />
-        <KpiCard label="Đang mở" value={c.open} tone="blue" />
-        <KpiCard label="Quá hạn" value={c.overdue} tone={c.overdue ? "red" : undefined} />
-        <KpiCard label="Hoàn thành" value={c.done} tone="green" />
+        <KpiCard label="Việc (HRM)" value={tc.total} />
+        <KpiCard label="Việc đang mở" value={tc.open} tone="blue" />
+        <KpiCard label="Việc quá hạn" value={tc.overdue} tone={tc.overdue ? "red" : undefined} />
+        <KpiCard label="Việc hoàn thành" value={tc.done} tone="green" />
+        <KpiCard label="Họp sắp tới" value={mc.upcoming} tone="blue" />
+        <KpiCard label="Họp đã diễn ra" value={mc.past} />
       </div>
-      {d.items.length === 0 ? <EmptyState title="Không có công việc nào được giao trên HRM" /> : (
+      <Tabs value={tab} onChange={setTab} tabs={[
+        { id: "all" as const, label: "Tất cả", count: rows.length }, { id: "task" as const, label: "Công việc", count: tc.total }, { id: "meeting" as const, label: "Lịch họp", count: mc.total },
+      ]} />
+      {shown.length === 0 ? <EmptyState title="Không có mục nào trên HRM" /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Mã</th><th>Công việc</th><th>Trạng thái HRM</th><th>Tình trạng hạn</th><th>Bắt đầu</th><th>Hạn</th><th>Giải pháp / dự án</th></tr></thead>
-          <tbody>{d.items.map((t) => (
-            <tr key={t.hrmTaskId}>
-              <td><code>{t.code ?? t.hrmTaskId}</code></td><td>{t.title ?? "—"}</td><td>{t.statusText ?? "—"}</td>
-              <td><Badge tone={TASK_STATE[t.state].tone}>{TASK_STATE[t.state].label}</Badge></td>
-              <td>{sysDate(t.startDate)}</td><td>{sysDate(t.dueDate)}{t.dueTime ? ` ${t.dueTime}` : ""}</td>
-              <td>{t.solutionCode ?? t.prospectiveProjectCode ?? "—"}</td>
+          <thead><tr><th>Loại</th><th>Mã</th><th>Nội dung</th><th>Trạng thái HRM</th><th>Tình trạng</th><th>Bắt đầu</th><th>Hạn / giờ họp</th><th>Giải pháp · dự án / phòng</th></tr></thead>
+          <tbody>{shown.map((r) => (
+            <tr key={r.key} className="row-hrm">
+              <td>{r.kind === "task" ? "Công việc" : "Họp"} <b className="tag-hrm">(HRM)</b></td>
+              <td><code>{r.code}</code></td><td>{r.title} <b className="tag-hrm">(HRM)</b></td><td>{r.status}</td>
+              <td><Badge tone={r.badge.tone as "red" | "blue" | "green" | "gray"}>{r.badge.label}</Badge></td>
+              <td>{sysDate(r.start)}</td><td>{r.due ?? "—"}</td><td>{r.extra}</td>
             </tr>))}</tbody>
         </table></div>)}
     </Card>
@@ -109,32 +133,36 @@ export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
 
 function TaskImportCard() {
   const sum = useAsync(sysApi.hrmTaskSummary, []);
-  const [busy, setBusy] = useState(false);
+  const meet = useAsync(sysApi.hrmMeetingSummary, []);
+  const [busy, setBusy] = useState<"task" | "meeting" | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const d = sum.data;
+  const d = sum.data, md = meet.data;
 
-  async function run() {
-    setBusy(true); setMessage(null);
+  async function run(kind: "task" | "meeting") {
+    setBusy(kind); setMessage(null);
     try {
-      const r = await sysApi.hrmImportTasks();
-      setMessage({ ok: r.complete, text: `Đã đọc ${r.fetched} việc qua ${r.pages} trang: thêm ${r.added}, cập nhật ${r.updated}.${r.complete ? "" : ` Dừng giữa chừng (${r.stoppedBy}).`}` });
+      const r = kind === "task" ? await sysApi.hrmImportTasks() : await sysApi.hrmImportMeetings();
+      setMessage({ ok: r.complete, text: `Đã đọc ${r.fetched} ${kind === "task" ? "việc" : "cuộc họp"} qua ${r.pages} trang: thêm ${r.added}, cập nhật ${r.updated}.${r.complete ? "" : ` Dừng giữa chừng (${r.stoppedBy}).`}` });
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       setMessage({ ok: false, text: status === 409 ? "Chưa có token HRM. Dán token ở khung bên trên."
         : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới ở khung bên trên." : e instanceof Error ? e.message : String(e) });
-    } finally { setBusy(false); sum.reload(); }
+    } finally { setBusy(null); sum.reload(); meet.reload(); }
   }
 
   return (
-    <Card title="Công việc HRM" subtitle={d?.lastImportedAt ? `Đọc lần cuối: ${instantVn(d.lastImportedAt)}` : "Chưa đọc lần nào"}>
-      {d && <div className="kpi-row">
-        <KpiCard label="Việc đã đọc" value={d.counts.total} />
-        <KpiCard label="Quá hạn" value={d.counts.overdue} tone={d.counts.overdue ? "red" : undefined} />
-        <KpiCard label="Người được giao" value={d.assignees} />
-        <KpiCard label="Đã nối với SYS" value={d.linkedAssignees} tone="green" />
+    <Card title="Công việc & lịch họp HRM" subtitle={d?.lastImportedAt || md?.lastImportedAt ? `Đọc lần cuối: ${instantVn(d?.lastImportedAt ?? md?.lastImportedAt)}` : "Chưa đọc lần nào"}>
+      {(d || md) && <div className="kpi-row">
+        {d && <KpiCard label="Việc đã đọc" value={d.counts.total} />}
+        {d && <KpiCard label="Việc quá hạn" value={d.counts.overdue} tone={d.counts.overdue ? "red" : undefined} />}
+        {d && <KpiCard label="Người được giao việc đã nối SYS" value={d.linkedAssignees} tone="green" />}
+        {md && <KpiCard label="Cuộc họp đã đọc" value={md.counts.total} />}
+        {md && <KpiCard label="Họp sắp tới" value={md.counts.upcoming} tone="blue" />}
+        {md && <KpiCard label="Người dự họp đã nối SYS" value={md.linkedParticipants} tone="green" />}
       </div>}
       <div className="account-actions">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void run()}>{busy ? "Đang đọc…" : "Đọc công việc từ HRM"}</button>
+        <button type="button" className="btn primary" disabled={!!busy} onClick={() => void run("task")}>{busy === "task" ? "Đang đọc…" : "Đọc công việc từ HRM"}</button>
+        <button type="button" className="btn primary" disabled={!!busy} onClick={() => void run("meeting")}>{busy === "meeting" ? "Đang đọc…" : "Đọc lịch họp từ HRM"}</button>
       </div>
       {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
     </Card>

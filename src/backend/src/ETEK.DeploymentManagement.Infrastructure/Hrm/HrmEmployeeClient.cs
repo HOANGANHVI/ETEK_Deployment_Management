@@ -66,6 +66,9 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
     public async Task<(IReadOnlyList<HrmTaskRecord> Items, int LastPage)> GetTasksPageAsync(int page, int perPage, CancellationToken ct)
         => ParseTasks(await GetJsonAsync($"/api/v1/assign/tasks?sort_dir=desc&page={page}&per_page={perPage}", ct));
 
+    public async Task<(IReadOnlyList<HrmMeetingRecord> Items, int LastPage)> GetMeetingsPageAsync(int page, int perPage, CancellationToken ct)
+        => ParseMeetings(await GetJsonAsync($"/api/v1/assign/my-job/meeting-list?sort_field=created_at&sort_dir=desc&page={page}&per_page={perPage}", ct));
+
     private async Task<string> GetJsonAsync(string path, CancellationToken ct)
     {
         var o = options.Value;
@@ -144,6 +147,35 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
                 decimal? est = decimal.TryParse(S("estimated_time"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var h) ? h : null;
                 list.Add(new HrmTaskRecord(id.Trim(), S("code"), S("title"), S("task_type_text"), status, S("status_text"), S("assignee_id"), S("assignee_name"), S("created_by_name"),
                     Date(S("start_date")), Date(S("due_date")), S("due_time"), est, S("solution_code"), S("solution_name"), S("prospective_project_code"), S("prospective_project_name"), S("deadline_state_text")));
+            }
+            return (list, Math.Max(1, last));
+        }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    /// <summary>Observed (HAR 2026-12-24): { data: [ { id, code, name, meeting_type_name, status, status_name, start_date, start_time, end_date, end_time, company_members: [ { employee_id, name, role, attendance_status } ] } ], meta: { last_page } }.</summary>
+    public static (IReadOnlyList<HrmMeetingRecord> Items, int LastPage) ParseMeetings(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            if (!d.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new JsonException("data array missing");
+            var last = d.RootElement.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("last_page", out var lp) && lp.TryGetInt32(out var n) ? n : 1;
+            var list = new List<HrmMeetingRecord>();
+            foreach (var e in data.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object) continue;
+                string? S(JsonElement o, string k) => o.TryGetProperty(k, out var v) ? v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => null } : null;
+                var id = S(e, "id");
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                var members = new List<HrmMeetingMemberRecord>();
+                if (e.TryGetProperty("company_members", out var cm) && cm.ValueKind == JsonValueKind.Array)
+                    foreach (var mm in cm.EnumerateArray())
+                        if (mm.ValueKind == JsonValueKind.Object && S(mm, "employee_id") is { Length: > 0 } eid)
+                            members.Add(new HrmMeetingMemberRecord(eid.Trim(), S(mm, "name"), S(mm, "role"), S(mm, "attendance_status")));
+                list.Add(new HrmMeetingRecord(id.Trim(), S(e, "code"), S(e, "name"), S(e, "meeting_type_name"), int.TryParse(S(e, "status"), out var sc) ? sc : null, S(e, "status_name"),
+                    S(e, "location"), S(e, "meeting_room_name"), Date(S(e, "start_date")), S(e, "start_time"), Date(S(e, "end_date")), S(e, "end_time"),
+                    int.TryParse(S(e, "duration_minutes"), out var dm) ? dm : null, S(e, "customer_name"), S(e, "creator"), members.DistinctBy(x => x.EmployeeHrmId).ToList()));
             }
             return (list, Math.Max(1, last));
         }

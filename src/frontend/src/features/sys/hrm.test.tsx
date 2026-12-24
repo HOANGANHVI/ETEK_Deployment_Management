@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { SysRoutes } from "./SysApp";
-import { parseHrmList } from "./SysHrmLinks";
+import { HrmTasksCard, parseHrmList } from "./SysHrmLinks";
 import type { HrmLinkList, HrmLinkRow } from "./sysApi";
 
 const row = (o: Partial<HrmLinkRow>): HrmLinkRow => ({ hrmEmployeeId: "1", hrmName: "Vũ Hoàng Giang", status: "Proposed", sysEmployeeId: "s-giang", sysName: "Vũ Hoàng Giang", sysCode: "NV01121", candidates: [], decidedAt: null, decidedBy: null, ...o });
@@ -21,6 +21,7 @@ function mock(data: HrmLinkList) {
       return new Response(JSON.stringify(row({ status: "Approved" })), { status: 200 });
     }
     if (url.pathname === "/api/hrm/employee-links") return new Response(JSON.stringify(data), { status: 200 });
+    if (url.pathname === "/api/hrm/meetings/summary") return new Response(JSON.stringify({ counts: { total: 2, upcoming: 1, past: 1, cancelled: 0 }, participants: 4, linkedParticipants: 1, lastImportedAt: "2026-12-24T04:00:00Z" }), { status: 200 });
     if (url.pathname === "/api/hrm/tasks/summary") return new Response(JSON.stringify({ counts: { total: 3, open: 1, overdue: 1, done: 1 }, assignees: 2, linkedAssignees: 1, lastImportedAt: "2026-12-24T04:00:00Z" }), { status: 200 });
     return new Response(JSON.stringify([]), { status: 200 });   // source status etc.
   }));
@@ -87,6 +88,24 @@ describe("HRM ↔ SYS employee links page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Đọc công việc từ HRM" }));
     expect(await screen.findByText(/Đã đọc 7 việc qua 2 trang: thêm 5, cập nhật 2/)).toBeTruthy();
     expect(posts.map((p) => p.path)).toEqual(["/api/hrm/tasks/import"]);
+  });
+
+  it("the employee card marks every HRM task and meeting with (HRM) and keeps them apart from SYS data", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === "/api/hrm/tasks") return new Response(JSON.stringify({ linked: true, counts: { total: 1, open: 0, overdue: 1, done: 0 }, lastImportedAt: "2026-12-24T04:00:00Z",
+        items: [{ hrmTaskId: "756", code: "ETEK.TASK.1", title: "Làm báo cáo", taskType: null, statusText: "Đang thực hiện", state: "Overdue", startDate: "2026-12-20", dueDate: "2026-12-22", dueTime: "17:30", estimatedHours: 4, solutionCode: null, solutionName: null, prospectiveProjectCode: null, prospectiveProjectName: null, createdByName: null }] }), { status: 200 });
+      if (path === "/api/hrm/meetings") return new Response(JSON.stringify({ linked: true, counts: { total: 1, upcoming: 1, past: 0, cancelled: 0 }, lastImportedAt: "2026-12-24T04:00:00Z",
+        items: [{ hrmMeetingId: "5050", code: "ETEK.MET.1", name: "Họp giao ban", typeName: null, statusName: "Chốt lịch", state: "Upcoming", startDate: "2099-01-01", startTime: "09:30", endDate: "2099-01-01", endTime: "10:30", durationMinutes: 60, location: null, roomName: "Phòng lớn", customerName: null, creator: null, role: null, attendanceStatus: null, memberCount: 3 }] }), { status: 200 });
+      return new Response("[]", { status: 200 });
+    }));
+    render(<MemoryRouter><HrmTasksCard sysEmployeeId="s-1" /></MemoryRouter>);
+    expect(await screen.findByText("Làm báo cáo")).toBeTruthy();
+    expect(screen.getByText("Họp giao ban")).toBeTruthy();
+    expect(document.querySelectorAll("tr.row-hrm").length).toBe(2);
+    expect(screen.getAllByText("(HRM)").length).toBe(4);   // a tag on the type and on the title of each row
+    fireEvent.click(screen.getByRole("tab", { name: /Lịch họp/ }));
+    await waitFor(() => expect(document.querySelectorAll("tr.row-hrm").length).toBe(1));
   });
 
   it("shows the counts and approving a proposal posts to the local API only", async () => {
