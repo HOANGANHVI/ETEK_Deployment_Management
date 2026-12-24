@@ -119,21 +119,22 @@ function lineImage(points: { label: string; value: number }[]) {
  * the figure inside, and "Bước n" with its name on the right behind a thin leader line. Drawn to PNG so it survives copy to Word/Outlook.
  */
 function stepFunnelImage(chart: ReportBars, show: (v: number) => string, totalText: string, solutions?: ReportBars) {
-  const width = solutions ? 880 : 640, block = 36, gap = 4, top = solutions ? 30 : 8, n = chart.rows.length, height = top + n * (block + gap) + 30;
-  const centre = 175, widest = 330, labelX = 372;
+  const width = solutions ? 880 : 640, block = 38, gap = 3, top = solutions ? 30 : 8, n = chart.rows.length, height = top + n * (block + gap) + 30;
+  const centre = 180, widest = 340, labelX = 390;
   const solX = 560, solMax = Math.max(1, ...(solutions?.rows.map((r) => r.values.reduce((a, b) => a + b, 0)) ?? [1]));
   const max = Math.max(1, ...chart.rows.map((r) => r.values[0]!));
   return draw(width, height, (g) => {
     chart.rows.forEach((r, i) => {
       const v = r.values[0]!;
-      const upper = widest * (0.3 + 0.7 * (v / max)), lower = upper * 0.86;
+      const f = (x: number) => widest * (0.28 + 0.72 * (x / max));
+      const upper = f(v), lower = i + 1 < n ? f(chart.rows[i + 1]!.values[0]!) : upper * 0.93;
       const y = top + i * (block + gap);
       g.beginPath();
       g.moveTo(centre - upper / 2, y); g.lineTo(centre + upper / 2, y); g.lineTo(centre + lower / 2, y + block); g.lineTo(centre - lower / 2, y + block); g.closePath();
       g.fillStyle = STEP_COLORS[i % STEP_COLORS.length]!; g.fill();
       g.textAlign = "center"; g.font = "bold 14px " + FONT; g.fillStyle = STEP_DARK_TEXT.has(i) ? NAVY : "#fff";
       g.fillText(show(v), centre, y + block / 2);
-      const mid = y + block / 2, edge = centre + (upper + lower) / 4;
+      const mid = y + block / 2, edge = centre + widest / 2;
       g.strokeStyle = "#c9c9c9"; g.lineWidth = 1; g.beginPath(); g.moveTo(edge + 6, mid); g.lineTo(labelX - 8, mid); g.stroke();
       const cut = r.label.indexOf(": ");
       const head = cut > 0 ? r.label.slice(0, cut) : r.label, rest = cut > 0 ? r.label.slice(cut + 2) : "";
