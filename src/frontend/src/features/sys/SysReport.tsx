@@ -311,25 +311,6 @@ function Delayed({ t, wide }: { t: ReportTable | undefined; wide?: boolean }) {
   );
 }
 
-/** Project stages as a row of arrows: how many projects are in each stage, how many are late and the longest delay. */
-function Stages({ chart }: { chart: ReportBars | undefined }) {
-  if (!chart) return null;
-  const head: CSSProperties = { fontSize: 12, fontWeight: 700, color: NAVY, textAlign: "center", padding: "5px 2px", background: "#dbe5f1", border: "1px solid #8ea9c1" };
-  const line = (label: string, i: number, color?: string) => (
-    <tr key={label}>
-      <td style={{ ...cell, fontSize: 10, padding: "3px 4px" }}>{label}</td>
-      {chart.rows.map((r) => <td key={r.label} align="center" style={{ ...cell, textAlign: "center", fontWeight: 700, color }}>{fmt(r.values[i]!)}</td>)}
-    </tr>
-  );
-  return (
-    <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: FONT }}>
-      <thead><tr><th colSpan={chart.rows.length + 1} style={{ ...GREEN_TITLE, textAlign: "left", paddingBottom: 4 }}>{chart.title}</th></tr>
-        <tr><th style={head} />{chart.rows.map((r) => <th key={r.label} style={head}>{r.label} ▶</th>)}</tr></thead>
-      <tbody>{line("Dự án đang triển khai", 0)}{line("Dự án chậm tiến độ", 1, "#e3120b")}{line("Số ngày chậm (max)", 2, "#e3120b")}</tbody>
-    </table>
-  );
-}
-
 /**
  * The department's value funnel as the SYS dashboard shows it (steps 0-7, count and value), with the late solutions placed on each step.
  * Steps 5-7 decide whether a deal is closed, so a late solution there is marked "NGUY HIỂM".
@@ -348,8 +329,6 @@ function ValueFunnel({ section }: { section: ReportSection }) {
         <td width="61%" style={PANEL}>{count && <><div style={GREEN_TITLE}>{count.title} và giải pháp theo bước</div><StepFunnel chart={count} solutions={perStep} /></>}</td>
         <td width="39%" style={PANEL}>{money && <><div style={GREEN_TITLE}>{money.title}</div><StepFunnel chart={money} money exactTotal={section.kpis.find((k) => k.label === "Tổng giá trị (tỷ VNĐ)")?.value} /></>}</td>
       </tr>
-      <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[0]} wide /></td></tr>
-      <tr><td colSpan={2} style={PANEL}><Delayed t={section.tables[1]} wide /></td></tr>
     </tbody></table>
   );
 }
@@ -424,7 +403,6 @@ export function ReportBody({ report }: { report: OnePageReport }) {
 
       {pipe && <ValueFunnel section={pipe} />}
 
-      {find(da, "stages") && <table style={LAYOUT}><tbody><tr><td style={PANEL}><Stages chart={find(da, "stages")} /></td></tr></tbody></table>}
 
       <table style={LAYOUT}><tbody>
         <tr>

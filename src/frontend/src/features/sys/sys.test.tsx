@@ -202,15 +202,13 @@ describe("SYS mode: honest data states", () => {
     } });
     open("/reports");
     expect(await screen.findByText("PHỄU GIÁ TRỊ YCKH 2026")).toBeTruthy();
-    expect(screen.getAllByText("Bước 6: Đàm phán hợp đồng").length).toBe(3);   // both funnels and the summary table
+    expect(screen.getAllByText("Bước 6: Đàm phán hợp đồng").length).toBe(2);   // both funnels (the summary tables are no longer in the report)
     expect(screen.getAllByText("Bước 7: Ký hợp đồng, kickoff").length).toBe(2);   // both funnels
     expect(screen.getByText("296,37 tỷ")).toBeTruthy();                                                  // value funnel keeps two decimals
     expect(screen.getAllByText("Hoàn thành: 2 · Đang triển khai: 1 · Trễ: 1 · Tạm dừng/hủy: 0").length).toBe(1);   // solutions sit inside the count funnel, not in a second chart
     expect(screen.queryByText("Giải pháp theo bước phễu")).toBeNull();
-    const danger = screen.getAllByText("NGUY HIỂM");
-    expect(danger.length).toBe(2);
-    expect(danger.every((c) => c.style.color !== "" && c.closest("tr")!.querySelector("td")!.getAttribute("bgcolor") === "#fde2e1")).toBe(true);   // red text on a tinted row
-    expect(screen.getByText("Chú ý").style.color).toBe("");   // only the closing steps are red
+    expect(screen.queryByText("TỔNG HỢP THEO BƯỚC PHỄU")).toBeNull();
+    expect(screen.queryByText("GIẢI PHÁP TRỄ THEO BƯỚC PHỄU")).toBeNull();
   });
 
   it("the other nav entries exist for every route", async () => {
