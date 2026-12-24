@@ -100,9 +100,10 @@ export type HrmTaskState = "Open" | "Overdue" | "Done";
 export interface HrmTaskCounts { total: number; open: number; overdue: number; done: number }
 export interface HrmTaskRow {
   hrmTaskId: string; code: string | null; title: string | null; taskType: string | null; statusText: string | null; state: HrmTaskState; startDate: string | null; dueDate: string | null;
-  dueTime: string | null; estimatedHours: number | null; solutionCode: string | null; solutionName: string | null; prospectiveProjectCode: string | null; prospectiveProjectName: string | null; createdByName: string | null;
+  dueTime: string | null; estimatedHours: number | null; solutionCode: string | null; solutionName: string | null; prospectiveProjectCode: string | null; prospectiveProjectName: string | null; createdByName: string | null; workspaceName: string | null;
 }
 export interface HrmEmployeeTasks { linked: boolean; counts: HrmTaskCounts; lastImportedAt: string | null; items: HrmTaskRow[] }
+export interface HrmWorkspaceImport { workspaces: number; withTasks: number; skipped: number; pages: number; fetched: number; added: number; updated: number; complete: boolean; stoppedBy: string | null }
 export interface HrmTaskSummary { counts: HrmTaskCounts; assignees: number; linkedAssignees: number; lastImportedAt: string | null }
 export interface HrmTaskImport { pages: number; fetched: number; added: number; updated: number; complete: boolean; stoppedBy: string | null }
 export interface HrmDetail {
@@ -190,6 +191,7 @@ export const sysApi = {
   hrmTaskDetail: (id: string) => get<HrmDetail>(`/api/hrm/tasks/${encodeURIComponent(id)}/detail`),
   hrmMeetingDetail: (id: string) => get<HrmDetail>(`/api/hrm/meetings/${encodeURIComponent(id)}/detail`),
   hrmTaskSummary: () => get<HrmTaskSummary>("/api/hrm/tasks/summary"),
+  hrmImportWorkspaces: () => send<HrmWorkspaceImport>("POST", "/api/hrm/workspaces/import"),
   hrmImportTasks: () => send<HrmTaskImport>("POST", "/api/hrm/tasks/import"),
   hrmMeetings: (sysEmployeeId: string) => get<HrmEmployeeMeetings>("/api/hrm/meetings", { sysEmployeeId }),
   hrmMeetingSummary: () => get<HrmMeetingSummary>("/api/hrm/meetings/summary"),

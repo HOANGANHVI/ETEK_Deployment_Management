@@ -111,6 +111,9 @@ public sealed class HrmTask
     public string? ProspectiveProjectCode { get; set; }
     public string? ProspectiveProjectName { get; set; }
     public string? DeadlineStateText { get; set; }
+    /// <summary>The HRM group (workspace) the task was read from; empty for tasks only seen through assign/tasks.</summary>
+    public string? WorkspaceId { get; set; }
+    public string? WorkspaceName { get; set; }
     public DateTime FirstSeenAt { get; set; }
     public DateTime LastSeenAt { get; set; }
 }

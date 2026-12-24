@@ -75,7 +75,7 @@ const MEETING_STATE: Record<HrmMeetingState, { label: string; tone: "red" | "blu
   Upcoming: { label: "Sắp diễn ra", tone: "blue" }, Past: { label: "Đã diễn ra", tone: "green" }, Cancelled: { label: "Đã hủy", tone: "gray" },
 };
 
-type WorkRow = { key: string; id: string; kind: "task" | "meeting"; sort: number; code: string; title: string; status: string; badge: { label: string; tone: string }; start: string | null; due: string | null; extra: string };
+type WorkRow = { key: string; id: string; kind: "task" | "meeting"; sort: number; code: string; title: string; status: string; badge: { label: string; tone: string }; start: string | null; due: string | null; extra: string; group: string };
 
 /**
  * HRM tasks and meetings of one SYS employee, shown only through a link a person approved. Read-only: people keep updating in HRM.
@@ -98,9 +98,9 @@ export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
   const meetingOrder = { Upcoming: 0, Past: 1, Cancelled: 2 } as const;
   const rows: WorkRow[] = [
     ...t.items.map((x, i): WorkRow => ({ key: "t" + x.hrmTaskId, id: x.hrmTaskId, kind: "task", sort: taskOrder[x.state] * 100000 + i, code: x.code ?? x.hrmTaskId, title: x.title ?? "—", status: x.statusText ?? "—",
-      badge: TASK_STATE[x.state], start: x.startDate, due: x.dueDate ? sysDate(x.dueDate) + (x.dueTime ? " " + x.dueTime : "") : null, extra: x.solutionCode ?? x.prospectiveProjectCode ?? "—" })),
+      badge: TASK_STATE[x.state], start: x.startDate, due: x.dueDate ? sysDate(x.dueDate) + (x.dueTime ? " " + x.dueTime : "") : null, extra: x.solutionCode ?? x.prospectiveProjectCode ?? "—", group: x.workspaceName ?? "—" })),
     ...m.items.map((x, i): WorkRow => ({ key: "m" + x.hrmMeetingId, id: x.hrmMeetingId, kind: "meeting", sort: meetingOrder[x.state] * 100000 + i, code: x.code ?? x.hrmMeetingId, title: x.name ?? "—", status: x.statusName ?? "—",
-      badge: MEETING_STATE[x.state], start: x.startDate, due: x.startDate ? sysDate(x.startDate) + (x.startTime ? " " + x.startTime : "") : null, extra: x.roomName ?? x.location ?? "—" })),
+      badge: MEETING_STATE[x.state], start: x.startDate, due: x.startDate ? sysDate(x.startDate) + (x.startTime ? " " + x.startTime : "") : null, extra: x.roomName ?? x.location ?? "—", group: "—" })),
   ];
   const shown = rows.filter((r) => tab === "all" || r.kind === tab).sort((a, b) => a.sort - b.sort);
   const tc = t.counts, mc = m.counts;
@@ -119,16 +119,16 @@ export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
       ]} />
       {shown.length === 0 ? <EmptyState title="Không có mục nào trên HRM" /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Loại</th><th>Mã</th><th>Nội dung</th><th>Trạng thái HRM</th><th>Tình trạng</th><th>Bắt đầu</th><th>Hạn / giờ họp</th><th>Giải pháp · dự án / phòng</th></tr></thead>
+          <thead><tr><th>Loại</th><th>Mã</th><th>Nội dung</th><th>Trạng thái HRM</th><th>Tình trạng</th><th>Bắt đầu</th><th>Hạn / giờ họp</th><th>Giải pháp · dự án / phòng</th><th>Nhóm HRM</th></tr></thead>
           <tbody>{shown.map((r) => (
             <Fragment key={r.key}>
               <tr className="row-hrm row-click" onClick={() => setOpen(open === r.key ? null : r.key)} aria-expanded={open === r.key}>
                 <td>{open === r.key ? "▾" : "▸"} {r.kind === "task" ? "Công việc" : "Họp"} <b className="tag-hrm">(HRM)</b></td>
                 <td><code>{r.code}</code></td><td>{r.title} <b className="tag-hrm">(HRM)</b></td><td>{r.status}</td>
                 <td><Badge tone={r.badge.tone as "red" | "blue" | "green" | "gray"}>{r.badge.label}</Badge></td>
-                <td>{sysDate(r.start)}</td><td>{r.due ?? "—"}</td><td>{r.extra}</td>
+                <td>{sysDate(r.start)}</td><td>{r.due ?? "—"}</td><td>{r.extra}</td><td>{r.group}</td>
               </tr>
-              {open === r.key && <tr className="row-hrm"><td colSpan={8}><HrmDetailPanel kind={r.kind} id={r.id} /></td></tr>}
+              {open === r.key && <tr className="row-hrm"><td colSpan={9}><HrmDetailPanel kind={r.kind} id={r.id} /></td></tr>}
             </Fragment>))}</tbody>
         </table></div>)}
     </Card>
@@ -159,13 +159,18 @@ function HrmDetailPanel({ kind, id }: { kind: "task" | "meeting"; id: string }) 
 function TaskImportCard() {
   const sum = useAsync(sysApi.hrmTaskSummary, []);
   const meet = useAsync(sysApi.hrmMeetingSummary, []);
-  const [busy, setBusy] = useState<"task" | "meeting" | null>(null);
+  const [busy, setBusy] = useState<"task" | "meeting" | "group" | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const d = sum.data, md = meet.data;
 
-  async function run(kind: "task" | "meeting") {
+  async function run(kind: "task" | "meeting" | "group") {
     setBusy(kind); setMessage(null);
     try {
+      if (kind === "group") {
+        const g = await sysApi.hrmImportWorkspaces();
+        setMessage({ ok: g.complete, text: `Đã đọc ${g.workspaces} nhóm (${g.withTasks} nhóm có việc, bỏ qua ${g.skipped} nhóm không có quyền): ${g.fetched} việc, thêm ${g.added}, cập nhật ${g.updated}.${g.complete ? "" : ` Chưa đủ (${g.stoppedBy}).`}` });
+        return;
+      }
       const r = kind === "task" ? await sysApi.hrmImportTasks() : await sysApi.hrmImportMeetings();
       setMessage({ ok: r.complete, text: `Đã đọc ${r.fetched} ${kind === "task" ? "việc" : "cuộc họp"} qua ${r.pages} trang: thêm ${r.added}, cập nhật ${r.updated}.${r.complete ? "" : ` Dừng giữa chừng (${r.stoppedBy}).`}` });
     } catch (e) {
@@ -187,6 +192,7 @@ function TaskImportCard() {
       </div>}
       <div className="account-actions">
         <button type="button" className="btn primary" disabled={!!busy} onClick={() => void run("task")}>{busy === "task" ? "Đang đọc…" : "Đọc công việc từ HRM"}</button>
+        <button type="button" className="btn primary" disabled={!!busy} onClick={() => void run("group")}>{busy === "group" ? "Đang đọc…" : "Đọc việc theo nhóm HRM"}</button>
         <button type="button" className="btn primary" disabled={!!busy} onClick={() => void run("meeting")}>{busy === "meeting" ? "Đang đọc…" : "Đọc lịch họp từ HRM"}</button>
       </div>
       {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}

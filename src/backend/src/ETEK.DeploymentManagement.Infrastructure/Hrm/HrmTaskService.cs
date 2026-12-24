@@ -9,7 +9,7 @@ namespace ETEK.DeploymentManagement.Infrastructure.Hrm;
 public sealed record HrmTaskImportResult(int Pages, int Fetched, int Added, int Updated, bool Complete, string? StoppedBy);
 public sealed record HrmTaskCounts(int Total, int Open, int Overdue, int Done);
 public sealed record HrmTaskRow(string HrmTaskId, string? Code, string? Title, string? TaskType, string? StatusText, string State, DateOnly? StartDate, DateOnly? DueDate,
-    string? DueTime, decimal? EstimatedHours, string? SolutionCode, string? SolutionName, string? ProspectiveProjectCode, string? ProspectiveProjectName, string? CreatedByName);
+    string? DueTime, decimal? EstimatedHours, string? SolutionCode, string? SolutionName, string? ProspectiveProjectCode, string? ProspectiveProjectName, string? CreatedByName, string? WorkspaceName);
 public sealed record HrmEmployeeTasks(bool Linked, HrmTaskCounts Counts, DateTime? LastImportedAt, IReadOnlyList<HrmTaskRow> Items);
 public sealed record HrmTaskSummary(HrmTaskCounts Counts, int Assignees, int LinkedAssignees, DateTime? LastImportedAt);
 
@@ -78,7 +78,7 @@ public sealed class HrmTaskService(AppDbContext db, HrmEmployeeClient hrm, ICloc
         var items = rows.Select(t => (t, State: HrmTaskState.Of(t.StatusCode, t.DueDate, today))).ToList();
         var shown = items.OrderBy(x => x.State == HrmTaskState.Done ? 2 : x.State == HrmTaskState.Overdue ? 0 : 1).ThenBy(x => x.t.DueDate ?? DateOnly.MaxValue).ThenBy(x => x.t.Code, StringComparer.Ordinal)
             .Take(MaxRows).Select(x => new HrmTaskRow(x.t.HrmTaskId, x.t.Code, x.t.Title, x.t.TaskType, x.t.StatusText, x.State, x.t.StartDate, x.t.DueDate, x.t.DueTime, x.t.EstimatedHours,
-                x.t.SolutionCode, x.t.SolutionName, x.t.ProspectiveProjectCode, x.t.ProspectiveProjectName, x.t.CreatedByName)).ToList();
+                x.t.SolutionCode, x.t.SolutionName, x.t.ProspectiveProjectCode, x.t.ProspectiveProjectName, x.t.CreatedByName, x.t.WorkspaceName)).ToList();
         return new HrmEmployeeTasks(true, Count(items.Select(x => x.State)), rows.Count == 0 ? null : rows.Max(t => t.LastSeenAt), shown);
     }
 }

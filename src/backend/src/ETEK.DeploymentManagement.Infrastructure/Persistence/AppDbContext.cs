@@ -78,6 +78,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.TaskType).HasMaxLength(128);
             b.Property(x => x.StatusText).HasMaxLength(128);
             b.Property(x => x.AssigneeHrmId).HasMaxLength(64);
+            b.Property(x => x.WorkspaceId).HasMaxLength(64);
+            b.Property(x => x.WorkspaceName).HasMaxLength(300);
             b.Property(x => x.AssigneeName).HasMaxLength(300);
             b.Property(x => x.CreatedByName).HasMaxLength(300);
             b.Property(x => x.DueTime).HasMaxLength(16);

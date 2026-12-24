@@ -11,12 +11,14 @@ using Microsoft.Extensions.Options;
 
 namespace ETEK.DeploymentManagement.Infrastructure.Hrm;
 
-public enum HrmFetchError { NotConfigured, TokenRejected, Unavailable, BadResponse }
+public enum HrmFetchError { NotConfigured, TokenRejected, Unavailable, BadResponse, Forbidden }
 
 public sealed class HrmFetchException(HrmFetchError error, string message) : Exception(message)
 {
     public HrmFetchError Error { get; } = error;
 }
+
+public sealed record HrmWorkspaceRef(string Id, string? Name);
 
 public sealed record HrmTokenStatus(bool Configured, string Source, DateTime? UpdatedAt, bool Rejected, bool CanSave);
 
@@ -74,7 +76,18 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
     public async Task<HrmDetail> GetMeetingDetailAsync(string id, CancellationToken ct) => HrmDetailParser.ParseMeeting(await GetJsonAsync($"/api/v1/assign/meeting/{DigitsOnly(id)}", ct));
     private static string DigitsOnly(string id) => id.Length is > 0 and <= 18 && id.All(char.IsAsciiDigit) ? id : throw new ArgumentException("Invalid HRM id.");
 
-    private async Task<string> GetJsonAsync(string path, CancellationToken ct)
+    /// <summary>Group list from chat/conversations?filter=all: only the group (space) id and name are read, never the messages.</summary>
+    public async Task<(IReadOnlyList<HrmWorkspaceRef> Items, bool Paged)> GetWorkspacesAsync(CancellationToken ct)
+        => ParseWorkspaces(await GetJsonAsync("/api/v1/assign/chat/conversations?filter=all", ct));
+
+    /// <summary>True when the group has a "tasks" tab. A 403 here means "not allowed in this group", not "bad token".</summary>
+    public async Task<bool> WorkspaceHasTasksAsync(string id, CancellationToken ct)
+        => ParseHasTasksTab(await GetJsonAsync($"/api/v1/assign/workspaces/{DigitsOnly(id)}", ct, forbiddenIsTokenRefusal: false));
+
+    public async Task<(IReadOnlyList<HrmTaskRecord> Items, int LastPage, int Total)> GetWorkspaceTasksPageAsync(string id, int page, int perPage, CancellationToken ct)
+        => ParseWorkspaceTasks(await GetJsonAsync($"/api/v1/assign/workspaces/{DigitsOnly(id)}/tasks?group_by=status&quick=all&view=list&per_group=20&sort_by=due_date&sort_dir=asc&page={page}&per_page={perPage}", ct, forbiddenIsTokenRefusal: false));
+
+    private async Task<string> GetJsonAsync(string path, CancellationToken ct, bool forbiddenIsTokenRefusal = true)
     {
         var o = options.Value;
         if (!HasBaseUrl) throw new HrmFetchException(HrmFetchError.NotConfigured, "HRM base URL is not set.");
@@ -98,6 +111,7 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
         { throw new HrmFetchException(HrmFetchError.Unavailable, "HRM is unreachable."); }
         using (res)
         {
+            if (res.StatusCode == HttpStatusCode.Forbidden && !forbiddenIsTokenRefusal) throw new HrmFetchException(HrmFetchError.Forbidden, "HRM does not allow this account to read it.");
             if (res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 if (stored) { row!.RejectedAt = clock.UtcNow.UtcDateTime; await db.SaveChangesAsync(CancellationToken.None); }
@@ -186,6 +200,68 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
         }
         catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
     }
+
+    /// <summary>Observed (HAR 2026-12-24): { data: [ { type: "space", workspace: { id, name }, ... } ], next_cursor }. Only space rows are used; a non-null next_cursor is reported, not followed (its parameter name was never observed).</summary>
+    public static (IReadOnlyList<HrmWorkspaceRef> Items, bool Paged) ParseWorkspaces(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            if (d.RootElement.ValueKind != JsonValueKind.Object || !d.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new JsonException("data array missing");
+            var list = new Dictionary<string, HrmWorkspaceRef>();
+            foreach (var e in data.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("type", out var t) || t.GetString() != "space") continue;
+                if (!e.TryGetProperty("workspace", out var w) || w.ValueKind != JsonValueKind.Object || !w.TryGetProperty("id", out var idEl)) continue;
+                var id = idEl.ValueKind == JsonValueKind.Number ? idEl.GetRawText() : idEl.GetString();
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                list.TryAdd(id.Trim(), new HrmWorkspaceRef(id.Trim(), w.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null));
+            }
+            var paged = d.RootElement.TryGetProperty("next_cursor", out var c) && c.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+            return (list.Values.ToList(), paged);
+        }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    public static bool ParseHasTasksTab(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("enabled_tabs", out var tabs) && tabs.ValueKind == JsonValueKind.Array && tabs.EnumerateArray().Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == "tasks");
+        }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    /// <summary>Observed (HAR 2026-12-24): { data: { items: [ { id, code, title, status, status_text, assignee: { id, name }, creator: { name }, start_date, due_date (yyyy-MM-dd), due_time, deadline_state_text } ], meta: { last_page, total } } }.</summary>
+    public static (IReadOnlyList<HrmTaskRecord> Items, int LastPage, int Total) ParseWorkspaceTasks(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("data", out var d) || d.ValueKind != JsonValueKind.Object
+                || !d.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) throw new JsonException("items missing");
+            int Meta(string k, int dflt) => d.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty(k, out var v) && v.TryGetInt32(out var n) ? n : dflt;
+            var list = new List<HrmTaskRecord>();
+            foreach (var e in items.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object) continue;
+                string? S(JsonElement x, string k) => x.ValueKind == JsonValueKind.Object && x.TryGetProperty(k, out var v) ? v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => null } : null;
+                var id = S(e, "id"); if (string.IsNullOrWhiteSpace(id)) continue;
+                var a = e.TryGetProperty("assignee", out var ae) ? ae : default; var c = e.TryGetProperty("creator", out var ce) ? ce : default;
+                int? status = int.TryParse(S(e, "status"), out var sc) ? sc : null;
+                list.Add(new HrmTaskRecord(id.Trim(), S(e, "code"), S(e, "title"), null, status, S(e, "status_text"), S(a, "id"), S(a, "name"), S(c, "name"),
+                    IsoDate(S(e, "start_date")), IsoDate(S(e, "due_date")), S(e, "due_time"), null, null, null, null, null, S(e, "deadline_state_text")));
+            }
+            return (list, Math.Max(1, Meta("last_page", 1)), Meta("total", list.Count));
+        }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    /// <summary>Group task lists write dates as yyyy-MM-dd (OBSERVED); anything else is left empty.</summary>
+    public static DateOnly? IsoDate(string? s) =>
+        DateOnly.TryParseExact(s?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
 
     /// <summary>HRM writes dates as dd/MM/yyyy (OBSERVED). Anything else is left empty rather than guessed.</summary>
     public static DateOnly? Date(string? s) =>

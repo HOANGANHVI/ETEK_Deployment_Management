@@ -70,6 +70,17 @@ public static class HrmEndpoints
         reads.MapGet("/hrm/meetings/{id}/detail", async (string id, AppDbContext db, HrmEmployeeClient hrm, CancellationToken ct) =>
             await db.HrmMeetings.AsNoTracking().AnyAsync(m => m.HrmMeetingId == id, ct) ? await Detail(() => hrm.GetMeetingDetailAsync(id, ct)) : Results.NotFound());
 
+        // Reads the tasks of every HRM group the account is in (GET only, bounded, no retry; chat messages are never requested).
+        reads.MapPost("/hrm/workspaces/import", async (HttpContext ctx, HrmWorkspaceService workspaces, IAuditLog audit, CancellationToken ct) =>
+        {
+            if (!ctx.Request.Headers.ContainsKey(SysAccountEndpoints.UiHeader)) return Results.BadRequest(new { error = "MissingHeader" });
+            var r = await workspaces.ImportAsync(ct);
+            await audit.RecordAsync(Actor(ctx), "hrm.workspaces.import", "hrm", r.StoppedBy is null ? "ok" : "partial", $"workspaces={r.Workspaces}, withTasks={r.WithTasks}, skipped={r.Skipped}, pages={r.Pages}, fetched={r.Fetched}, added={r.Added}, updated={r.Updated}, stoppedBy={r.StoppedBy}", ct);
+            return r.StoppedBy is "TokenRejected" or "NotConfigured"
+                ? Results.Json(new { error = r.StoppedBy, result = r }, statusCode: r.StoppedBy == "NotConfigured" ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway)
+                : Results.Ok(r);
+        });
+
         reads.MapGet("/hrm/meetings/summary", async (HrmMeetingService meetings, CancellationToken ct) => Results.Ok(await meetings.SummaryAsync(ct)));
         reads.MapGet("/hrm/meetings", async (string? sysEmployeeId, HrmMeetingService meetings, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(sysEmployeeId) ? Results.BadRequest(new { error = "SysEmployeeIdRequired" }) : Results.Ok(await meetings.ForEmployeeAsync(sysEmployeeId.Trim(), ct)));

@@ -416,4 +416,59 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Equal("task", d.GetProperty("kind").GetString());
         Assert.Equal(["GET /api/v1/assign/tasks/756"], urls);
     }
+
+    private sealed class StubRes(Func<HttpRequestMessage, (HttpStatusCode, string)> f) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        { var (c, b) = f(r); return Task.FromResult(new HttpResponseMessage(c) { Content = new StringContent(b) }); }
+    }
+
+    [Fact]
+    public void Group_lists_are_read_by_id_and_name_only_and_group_tasks_use_ISO_dates()
+    {
+        var (ws, paged) = HrmEmployeeClient.ParseWorkspaces("{\"data\":[{\"type\":\"space\",\"workspace\":{\"id\":205,\"name\":\"Nhóm A\"},\"last_message\":{\"text\":\"bí mật\"}},{\"type\":\"direct\",\"workspace\":null},{\"type\":\"bot\"}],\"next_cursor\":null}");
+        Assert.Equal([("205", "Nhóm A")], ws.Select(w => (w.Id, w.Name)));
+        Assert.False(paged);
+        Assert.True(HrmEmployeeClient.ParseWorkspaces("{\"data\":[],\"next_cursor\":\"abc\"}").Paged);
+        var (items, last, total) = HrmEmployeeClient.ParseWorkspaceTasks("{\"data\":{\"items\":[{\"id\":336,\"code\":\"T1\",\"title\":\"Việc\",\"status\":4,\"status_text\":\"Đang thực hiện\",\"assignee\":{\"id\":2061,\"name\":\"Đoàn Việt Anh\"},\"creator\":{\"name\":\"Vũ Văn Nhật\"},\"start_date\":\"2026-12-02\",\"due_date\":\"2026-12-31\",\"due_time\":\"17:30\"}],\"meta\":{\"last_page\":3,\"total\":120}}}");
+        var t = Assert.Single(items);
+        Assert.Equal(("2061", new DateOnly(2026, 12, 31), 3, 120), (t.AssigneeHrmId, t.DueDate, last, total));
+        Assert.True(HrmEmployeeClient.ParseHasTasksTab("{\"data\":{\"enabled_tabs\":[\"tasks\",\"issues\"]}}"));
+        Assert.False(HrmEmployeeClient.ParseHasTasksTab("{\"data\":{\"enabled_tabs\":[]}}"));
+    }
+
+    [Fact]
+    public async Task Group_import_reads_tasks_per_group_never_messages_skips_a_forbidden_group_and_keeps_fields_it_does_not_have()
+    {
+        SeedSys(); var urls = new List<string>();
+        using (var c = _db.NewContext()) { c.HrmTasks.Add(new HrmTask { HrmTaskId = "756", Code = "OLD", TaskType = "Nhiệm vụ cụ thể", EstimatedHours = 4, FirstSeenAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow }); c.SaveChanges(); }
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("Credentials:Key", "k"); b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test"); b.UseSetting("HrmIntegration:Token", "t-0123456789");
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext());
+                s.AddHttpClient("hrm").ConfigurePrimaryHttpMessageHandler(() => new StubRes(r =>
+                {
+                    var p = r.RequestUri!.AbsolutePath; urls.Add(p);
+                    if (p.EndsWith("/chat/conversations")) return (HttpStatusCode.OK, "{\"data\":[{\"type\":\"space\",\"workspace\":{\"id\":205,\"name\":\"Nhóm A\"}},{\"type\":\"space\",\"workspace\":{\"id\":206,\"name\":\"Nhóm B\"}},{\"type\":\"space\",\"workspace\":{\"id\":207,\"name\":\"Nhóm C\"}},{\"type\":\"direct\"}],\"next_cursor\":null}");
+                    if (p.EndsWith("/workspaces/206")) return (HttpStatusCode.Forbidden, "{}");
+                    if (p.EndsWith("/workspaces/207")) return (HttpStatusCode.OK, "{\"data\":{\"enabled_tabs\":[]}}");
+                    if (p.EndsWith("/workspaces/205")) return (HttpStatusCode.OK, "{\"data\":{\"enabled_tabs\":[\"tasks\"]}}");
+                    return (HttpStatusCode.OK, "{\"data\":{\"items\":[{\"id\":756,\"code\":\"ETEK.TASK.NB.26.0183\",\"title\":\"Việc A\",\"status\":4,\"status_text\":\"Đang thực hiện\",\"assignee\":{\"id\":1783,\"name\":\"Ngô Hanh Hà\"},\"due_date\":\"2026-12-26\"},{\"id\":900,\"code\":\"T9\",\"title\":\"Việc mới\",\"status\":3,\"assignee\":{\"id\":2061,\"name\":\"Đoàn Việt Anh\"},\"due_date\":\"2026-12-31\"}],\"meta\":{\"last_page\":1,\"total\":2}}}");
+                }));
+            });
+        });
+        var http = f.CreateClient();
+        var r = await (await http.SendAsync(Post("/api/hrm/workspaces/import"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((3, 1, 1, 2, 1, 1), (r.GetProperty("workspaces").GetInt32(), r.GetProperty("withTasks").GetInt32(), r.GetProperty("skipped").GetInt32(), r.GetProperty("fetched").GetInt32(), r.GetProperty("added").GetInt32(), r.GetProperty("updated").GetInt32()));
+        Assert.True(r.GetProperty("complete").GetBoolean());
+        Assert.DoesNotContain(urls, u => u.Contains("messages") || u.Contains("members"));
+        Assert.DoesNotContain(urls, u => u.EndsWith("/workspaces/207/tasks"));   // no tasks tab: not asked
+        using var c2 = _db.NewContext();
+        var kept = c2.HrmTasks.Single(t => t.HrmTaskId == "756");
+        Assert.Equal(("Nhóm A", "Nhiệm vụ cụ thể", 4m, "1783"), (kept.WorkspaceName, kept.TaskType, kept.EstimatedHours, kept.AssigneeHrmId));
+        Assert.Equal(new DateOnly(2026, 12, 31), c2.HrmTasks.Single(t => t.HrmTaskId == "900").DueDate);
+    }
 }
