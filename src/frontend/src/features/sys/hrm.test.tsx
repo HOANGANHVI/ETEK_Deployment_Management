@@ -40,6 +40,19 @@ describe("HRM ↔ SYS employee links page", () => {
     expect(r.skipped).toBe(1);
   });
 
+  it("reading from HRM posts once to the local import route and a 502 tells the person the token was refused", async () => {
+    mock(list([]));
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push({ path: new URL(String(input), "http://localhost").pathname, body: null, header: new Headers(init.headers).get("X-ETEK-UI") }); return new Response("{}", { status: 502 }); }
+      return base(input, init);
+    }));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Đọc từ HRM/ }));
+    expect(await screen.findByText(/HRM từ chối token/)).toBeTruthy();
+    expect(posts.map((p) => p.path)).toEqual(["/api/hrm/employee-links/import-from-hrm"]);
+  });
+
   it("shows the counts and approving a proposal posts to the local API only", async () => {
     mock(list([row({})]));
     open();

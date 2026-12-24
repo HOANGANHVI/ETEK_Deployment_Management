@@ -161,6 +161,7 @@ export const sysApi = {
   source: () => get<SourceStatus>("/api/source"),
   hrmLinks: () => get<HrmLinkList>("/api/hrm/employee-links"),
   hrmPropose: (employees: { id: string; name: string }[]) => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/propose", { employees }),
+  hrmImport: () => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/import-from-hrm"),
   hrmApprove: (hrmId: string, sysEmployeeId?: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/approve`, { sysEmployeeId: sysEmployeeId ?? null }),
   hrmReject: (hrmId: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/reject`),
   employees: (p: { q?: string; page?: number; pageSize?: number; dir?: string; roster?: boolean }) => get<Paged<EmployeeItem>>("/api/sys/employees", p),

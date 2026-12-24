@@ -144,4 +144,64 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/hrm/employee-links")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm))).StatusCode);
     }
+
+    private sealed class Stub(HttpStatusCode code, string body, Action<HttpRequestMessage>? seen = null) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        { seen?.Invoke(r); return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body) }); }
+    }
+
+    private WebApplicationFactory<Program> WithHrm(HttpStatusCode code, string body, Action<HttpRequestMessage>? seen = null, string token = "t-0")
+        => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing");
+            b.UseSetting("Database:MigrateOnStartup", "false");
+            b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test");
+            b.UseSetting("HrmIntegration:Token", token);
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext());
+                s.AddHttpClient("hrm").ConfigurePrimaryHttpMessageHandler(() => new Stub(code, body, seen));
+            });
+        });
+
+    [Fact]
+    public void The_HRM_employee_list_is_read_by_id_and_full_name()
+    {
+        var p = ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient.Parse("{\"data\":[{\"id\":1610,\"fullname\":\"Vũ Hoàng Giang\",\"code\":\"61711340\"},{\"id\":7,\"name\":\"Chỉ có name\"},{\"name\":\"Không id\"}]}");
+        Assert.Equal([new PersonRef("1610", "Vũ Hoàng Giang"), new PersonRef("7", "Chỉ có name")], p);
+    }
+
+    [Fact]
+    public async Task Import_without_a_token_is_a_409_and_calls_nobody()
+    {
+        SeedSys(); using var f = Factory(); var http = f.CreateClient();
+        Assert.Equal(HttpStatusCode.Conflict, (await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Import_reads_HRM_with_one_GET_and_proposes_links()
+    {
+        SeedSys(); var calls = new List<HttpRequestMessage>();
+        using var f = WithHrm(HttpStatusCode.OK, "{\"data\":[{\"id\":1,\"fullname\":\"Vũ Hoàng Giang - P09\"},{\"id\":3,\"fullname\":\"Người Lạ\"}]}", r => calls.Add(r)); var http = f.CreateClient();
+        var res = await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var s = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((2, 1, 1), (s.GetProperty("total").GetInt32(), s.GetProperty("proposed").GetInt32(), s.GetProperty("unmatched").GetInt32()));
+        var c = Assert.Single(calls);
+        Assert.Equal(HttpMethod.Get, c.Method);
+        Assert.Equal("Bearer", c.Headers.Authorization!.Scheme);
+    }
+
+    [Fact]
+    public async Task A_rejected_HRM_token_stops_after_one_request_and_is_reported()
+    {
+        SeedSys(); var calls = 0;
+        using var f = WithHrm(HttpStatusCode.Unauthorized, "{}", _ => calls++); var http = f.CreateClient();
+        var res = await http.SendAsync(Post("/api/hrm/employee-links/import-from-hrm"));
+        Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
+        Assert.Equal("TokenRejected", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.Equal(1, calls);
+    }
 }

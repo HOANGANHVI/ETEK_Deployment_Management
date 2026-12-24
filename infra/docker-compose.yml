@@ -26,6 +26,8 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Default: ${ConnectionStrings__Default}
+      HrmIntegration__BaseUrl: ${HrmIntegration__BaseUrl:-}
+      HrmIntegration__Token: ${HrmIntegration__Token:-}
       SysIntegration__BaseUrl: ${SysIntegration__BaseUrl:-}
       SysIntegration__Enabled: ${SysIntegration__Enabled:-false}
       SysIntegration__ClientId: ${SysIntegration__ClientId:-}

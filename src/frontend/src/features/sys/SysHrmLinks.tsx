@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Card, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader, Tabs } from "../../shared/components/ui";
 import { CodeDonut } from "./SysCharts";
-import { instantVn, sysApi, useAsync, type HrmLinkRow, type HrmLinkStatus } from "./sysApi";
+import { ApiError, instantVn, sysApi, useAsync, type HrmLinkRow, type HrmLinkStatus } from "./sysApi";
 
 type Tone = "green" | "red" | "amber" | "blue" | "gray";
 const STATUS: Record<HrmLinkStatus, { label: string; tone: Tone }> = {
@@ -34,6 +34,21 @@ function ImportCard({ onDone }: { onDone: () => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const parsed = parseHrmList(text);
 
+  async function fromHrm() {
+    setBusy(true); setMessage(null);
+    try {
+      const s = await sysApi.hrmImport();
+      setMessage({ ok: true, text: `Đã đọc HRM và đối chiếu ${s.total} người: ${s.proposed} chờ duyệt, ${s.ambiguous} trùng tên, ${s.unmatched} chưa nối.` });
+      onDone();
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      const why = status === 409 ? "Chưa cấu hình HrmIntegration__BaseUrl / HrmIntegration__Token trong .env."
+        : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới vào .env rồi khởi động lại api."
+        : e instanceof Error ? e.message : String(e);
+      setMessage({ ok: false, text: why });
+    } finally { setBusy(false); }
+  }
+
   async function submit() {
     setBusy(true); setMessage(null);
     try {
@@ -48,6 +63,7 @@ function ImportCard({ onDone }: { onDone: () => void }) {
     <Card title="Nhập danh sách nhân viên HRM" subtitle="Mỗi dòng: ID HRM, dấu tab / ; / , rồi họ tên">
       <textarea className="hrm-input" rows={6} value={text} onChange={(e) => setText(e.target.value)} aria-label="Danh sách nhân viên HRM" placeholder={"1610;Nguyễn Đức Tuấn\n1114;Phan Quốc Huy"} />
       <div className="account-actions">
+        <button type="button" className="btn" disabled={busy} onClick={() => void fromHrm()}>Đọc từ HRM (token trong .env)</button>
         <button type="button" className="btn primary" disabled={busy || parsed.employees.length === 0} onClick={() => void submit()}>
           {busy ? "Đang đối chiếu…" : `Đối chiếu ${parsed.employees.length} người với SYS`}
         </button>

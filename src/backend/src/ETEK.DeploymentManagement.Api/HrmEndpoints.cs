@@ -32,6 +32,26 @@ public static class HrmEndpoints
             return Results.Ok(summary);
         });
 
+        // Reads the HRM employee list (GET only, no retry) and proposes links. A rejected token stops at once; nothing is written to HRM or SYS.
+        g.MapPost("/import-from-hrm", async (HttpContext ctx, HrmEmployeeClient hrm, HrmEmployeeLinkService svc, IAuditLog audit, CancellationToken ct) =>
+        {
+            if (!ctx.Request.Headers.ContainsKey(SysAccountEndpoints.UiHeader)) return Results.BadRequest(new { error = "MissingHeader" });
+            try
+            {
+                var people = await hrm.GetEmployeesAsync(ct);
+                if (people.Count == 0) return Results.UnprocessableEntity(new { error = "EmptyHrmList" });
+                var summary = await svc.ProposeAsync(people.Take(MaxEmployees).ToList(), ct);
+                await audit.RecordAsync(Actor(ctx), "hrm.links.import", "hrm", "ok", $"received={people.Count}, proposed={summary.Proposed}, ambiguous={summary.Ambiguous}, unmatched={summary.Unmatched}", ct);
+                return Results.Ok(summary);
+            }
+            catch (HrmFetchException e)
+            {
+                await audit.RecordAsync(Actor(ctx), "hrm.links.import", "hrm", "failed", e.Error.ToString(), ct);
+                var status = e.Error == HrmFetchError.NotConfigured ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway;
+                return Results.Json(new { error = e.Error.ToString() }, statusCode: status);
+            }
+        });
+
         g.MapPost("/{hrmId}/approve", (HttpContext ctx, string hrmId, HrmDecisionInput? input, HrmEmployeeLinkService svc, IAuditLog audit, CancellationToken ct) =>
             Decide(ctx, hrmId, true, input?.SysEmployeeId, svc, audit, ct));
         g.MapPost("/{hrmId}/reject", (HttpContext ctx, string hrmId, HrmEmployeeLinkService svc, IAuditLog audit, CancellationToken ct) =>
