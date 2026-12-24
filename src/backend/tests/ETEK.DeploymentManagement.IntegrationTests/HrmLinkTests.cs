@@ -1,3 +1,4 @@
+using ETEK.DeploymentManagement.Infrastructure.Hrm;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -370,5 +371,49 @@ public sealed class HrmLinkApiTests : IDisposable
         var c2 = mine.GetProperty("counts");
         Assert.Equal((3, 1, 1, 1), (c2.GetProperty("total").GetInt32(), c2.GetProperty("upcoming").GetInt32(), c2.GetProperty("past").GetInt32(), c2.GetProperty("cancelled").GetInt32()));
         Assert.Equal("ETEK.MET.NB.26.0033", mine.GetProperty("items")[0].GetProperty("code").GetString());   // upcoming first
+    }
+
+    private const string TaskDetail = "{\"code\":200,\"data\":{\"id\":756,\"code\":\"ETEK.TASK.NB.26.0183\",\"title\":\"Xây dựng phương án\",\"description\":\"<p>Dòng 1</p><p>Dòng &amp; 2<script>x()</script></p>\",\"status_text\":\"Đang thực hiện\",\"assignee_label\":\"Ngô Hanh Hà\",\"due_date\":\"26/12/2026\",\"due_time\":\"17:30\",\"progress_percent\":40,\"checklists\":[{\"title\":\"Khảo sát kho\"}],\"history\":[{\"changed_at\":\"23/12/2026\",\"changed_by_name\":\"Tuấn\",\"action\":\"status\",\"old_value\":\"3\",\"new_value\":\"4\"}]}}";
+
+    [Fact]
+    public void HRM_task_detail_keeps_the_content_as_plain_text_and_lists_what_it_has()
+    {
+        var d = HrmDetailParser.ParseTask(TaskDetail);
+        Assert.Equal("ETEK.TASK.NB.26.0183", d.Code);
+        Assert.Contains(d.Fields, f => f is { Label: "Người thực hiện", Value: "Ngô Hanh Hà" });
+        Assert.Contains(d.Fields, f => f is { Label: "Hạn", Value: "26/12/2026 17:30" });
+        var desc = Assert.Single(d.Texts, t => t.Label == "Mô tả").Text;
+        Assert.DoesNotContain("<", desc); Assert.Contains("Dòng & 2", desc);
+        Assert.Equal("Khảo sát kho", Assert.Single(d.Lists, l => l.Title == "Checklist").Items[0]);
+        Assert.Contains("Tuấn", Assert.Single(d.Lists, l => l.Title == "Lịch sử thay đổi").Items[0]);
+        Assert.Throws<HrmFetchException>(() => HrmDetailParser.ParseTask("[]"));
+    }
+
+    [Fact]
+    public async Task Opening_a_task_reads_HRM_once_only_for_tasks_already_in_the_mirror()
+    {
+        SeedSys(); var urls = new List<string>();
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("Credentials:Key", "k"); b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test"); b.UseSetting("HrmIntegration:Token", "t-0123456789");
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext());
+                s.AddHttpClient("hrm").ConfigurePrimaryHttpMessageHandler(() => new StubFn(r =>
+                {
+                    urls.Add(r.Method + " " + r.RequestUri!.PathAndQuery);
+                    return r.RequestUri.AbsolutePath.EndsWith("/tasks") ? "{\"data\":[" + Task1 + "],\"meta\":{\"last_page\":1}}" : TaskDetail;
+                }));
+            });
+        });
+        var http = f.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/api/hrm/tasks/756/detail")).StatusCode);   // not in the mirror yet
+        Assert.Empty(urls);
+        await http.SendAsync(Post("/api/hrm/tasks/import")); urls.Clear();
+        var id = _db.NewContext().HrmTasks.Select(t => t.HrmTaskId).First();
+        var d = await http.GetFromJsonAsync<JsonElement>($"/api/hrm/tasks/{id}/detail");
+        Assert.Equal("task", d.GetProperty("kind").GetString());
+        Assert.Equal(["GET /api/v1/assign/tasks/756"], urls);
     }
 }

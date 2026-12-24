@@ -69,6 +69,11 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
     public async Task<(IReadOnlyList<HrmMeetingRecord> Items, int LastPage)> GetMeetingsPageAsync(int page, int perPage, CancellationToken ct)
         => ParseMeetings(await GetJsonAsync($"/api/v1/assign/my-job/meeting-list?sort_field=created_at&sort_dir=desc&page={page}&per_page={perPage}", ct));
 
+    /// <summary>Content of one task / meeting, fetched live on demand. The id must be digits only (it goes into the URL path).</summary>
+    public async Task<HrmDetail> GetTaskDetailAsync(string id, CancellationToken ct) => HrmDetailParser.ParseTask(await GetJsonAsync($"/api/v1/assign/tasks/{DigitsOnly(id)}", ct));
+    public async Task<HrmDetail> GetMeetingDetailAsync(string id, CancellationToken ct) => HrmDetailParser.ParseMeeting(await GetJsonAsync($"/api/v1/assign/meeting/{DigitsOnly(id)}", ct));
+    private static string DigitsOnly(string id) => id.Length is > 0 and <= 18 && id.All(char.IsAsciiDigit) ? id : throw new ArgumentException("Invalid HRM id.");
+
     private async Task<string> GetJsonAsync(string path, CancellationToken ct)
     {
         var o = options.Value;

@@ -1,6 +1,8 @@
 using ETEK.DeploymentManagement.Application.Abstractions;
 using ETEK.DeploymentManagement.Application.Hrm;
 using ETEK.DeploymentManagement.Infrastructure.Hrm;
+using ETEK.DeploymentManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace ETEK.DeploymentManagement.Api;
 
@@ -20,6 +22,12 @@ public static class HrmEndpoints
 {
     private const int MaxEmployees = 5000;
     private static string Actor(HttpContext c) => c.User.Identity?.Name ?? "anonymous-dev";
+
+    private static async Task<IResult> Detail(Func<Task<HrmDetail>> read)
+    {
+        try { return Results.Ok(await read()); }
+        catch (HrmFetchException e) { return Results.Json(new { error = e.Error.ToString() }, statusCode: e.Error == HrmFetchError.NotConfigured ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway); }
+    }
 
     public static void Map(RouteGroupBuilder reads)
     {
@@ -55,6 +63,12 @@ public static class HrmEndpoints
                 return Results.Json(new { error = e.Error.ToString() }, statusCode: e.Error == HrmFetchError.NotConfigured ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway);
             }
         });
+
+        // Content of one task / meeting, read live from HRM (one GET, nothing stored). Only items already in the local mirror can be opened.
+        reads.MapGet("/hrm/tasks/{id}/detail", async (string id, AppDbContext db, HrmEmployeeClient hrm, CancellationToken ct) =>
+            await db.HrmTasks.AsNoTracking().AnyAsync(t => t.HrmTaskId == id, ct) ? await Detail(() => hrm.GetTaskDetailAsync(id, ct)) : Results.NotFound());
+        reads.MapGet("/hrm/meetings/{id}/detail", async (string id, AppDbContext db, HrmEmployeeClient hrm, CancellationToken ct) =>
+            await db.HrmMeetings.AsNoTracking().AnyAsync(m => m.HrmMeetingId == id, ct) ? await Detail(() => hrm.GetMeetingDetailAsync(id, ct)) : Results.NotFound());
 
         reads.MapGet("/hrm/meetings/summary", async (HrmMeetingService meetings, CancellationToken ct) => Results.Ok(await meetings.SummaryAsync(ct)));
         reads.MapGet("/hrm/meetings", async (string? sysEmployeeId, HrmMeetingService meetings, CancellationToken ct) =>

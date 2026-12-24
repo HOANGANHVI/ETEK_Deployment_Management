@@ -108,6 +108,31 @@ describe("HRM ↔ SYS employee links page", () => {
     await waitFor(() => expect(document.querySelectorAll("tr.row-hrm").length).toBe(1));
   });
 
+  it("clicking an HRM task opens its content read live from HRM, and a refused token is explained", async () => {
+    let refuse = false; const gets: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname; gets.push(path);
+      if (path === "/api/hrm/tasks") return new Response(JSON.stringify({ linked: true, counts: { total: 1, open: 1, overdue: 0, done: 0 }, lastImportedAt: "2026-12-24T04:00:00Z",
+        items: [{ hrmTaskId: "756", code: "ETEK.TASK.1", title: "Làm báo cáo", taskType: null, statusText: "Đang thực hiện", state: "Open", startDate: "2026-12-20", dueDate: "2026-12-29", dueTime: null, estimatedHours: 4, solutionCode: null, solutionName: null, prospectiveProjectCode: null, prospectiveProjectName: null, createdByName: null }] }), { status: 200 });
+      if (path === "/api/hrm/meetings") return new Response(JSON.stringify({ linked: true, counts: { total: 0, upcoming: 0, past: 0, cancelled: 0 }, lastImportedAt: null, items: [] }), { status: 200 });
+      if (path === "/api/hrm/tasks/756/detail") return refuse ? new Response("{}", { status: 502 })
+        : new Response(JSON.stringify({ kind: "task", id: "756", code: "ETEK.TASK.1", title: "Làm báo cáo", fields: [{ label: "Người giao", value: "Tuấn" }],
+          texts: [{ label: "Mô tả", text: "Khảo sát kho STU" }], lists: [{ title: "Checklist", items: ["Đếm hàng"] }] }), { status: 200 });
+      return new Response("[]", { status: 200 });
+    }));
+    render(<MemoryRouter><HrmTasksCard sysEmployeeId="s-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByText("Làm báo cáo"));
+    expect(await screen.findByText("Khảo sát kho STU")).toBeTruthy();
+    expect(screen.getByText("Người giao")).toBeTruthy();
+    expect(screen.getByText("Đếm hàng")).toBeTruthy();
+    expect(gets.filter((g) => g.endsWith("/detail")).length).toBe(1);
+    fireEvent.click(screen.getAllByText("Làm báo cáo")[0]!);   // closes
+    await waitFor(() => expect(screen.queryByText("Khảo sát kho STU")).toBeNull());
+    refuse = true;
+    fireEvent.click(screen.getAllByText("Làm báo cáo")[0]!);
+    expect(await screen.findByText(/HRM từ chối token/)).toBeTruthy();
+  });
+
   it("shows the counts and approving a proposal posts to the local API only", async () => {
     mock(list([row({})]));
     open();

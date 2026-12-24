@@ -105,6 +105,10 @@ export interface HrmTaskRow {
 export interface HrmEmployeeTasks { linked: boolean; counts: HrmTaskCounts; lastImportedAt: string | null; items: HrmTaskRow[] }
 export interface HrmTaskSummary { counts: HrmTaskCounts; assignees: number; linkedAssignees: number; lastImportedAt: string | null }
 export interface HrmTaskImport { pages: number; fetched: number; added: number; updated: number; complete: boolean; stoppedBy: string | null }
+export interface HrmDetail {
+  kind: "task" | "meeting"; id: string; code: string | null; title: string | null;
+  fields: { label: string; value: string }[]; texts: { label: string; text: string }[]; lists: { title: string; items: string[] }[];
+}
 export type HrmMeetingState = "Upcoming" | "Past" | "Cancelled";
 export interface HrmMeetingCounts { total: number; upcoming: number; past: number; cancelled: number }
 export interface HrmMeetingRow {
@@ -183,6 +187,8 @@ export const sysApi = {
   hrmToken: () => get<HrmTokenStatus>("/api/hrm/token"),
   hrmSaveToken: (token: string) => send<HrmTokenStatus>("PUT", "/api/hrm/token", { token }),
   hrmTasks: (sysEmployeeId: string) => get<HrmEmployeeTasks>("/api/hrm/tasks", { sysEmployeeId }),
+  hrmTaskDetail: (id: string) => get<HrmDetail>(`/api/hrm/tasks/${encodeURIComponent(id)}/detail`),
+  hrmMeetingDetail: (id: string) => get<HrmDetail>(`/api/hrm/meetings/${encodeURIComponent(id)}/detail`),
   hrmTaskSummary: () => get<HrmTaskSummary>("/api/hrm/tasks/summary"),
   hrmImportTasks: () => send<HrmTaskImport>("POST", "/api/hrm/tasks/import"),
   hrmMeetings: (sysEmployeeId: string) => get<HrmEmployeeMeetings>("/api/hrm/meetings", { sysEmployeeId }),

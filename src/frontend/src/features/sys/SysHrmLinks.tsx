@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Card, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader, Tabs } from "../../shared/components/ui";
 import { CodeDonut } from "./SysCharts";
@@ -75,7 +75,7 @@ const MEETING_STATE: Record<HrmMeetingState, { label: string; tone: "red" | "blu
   Upcoming: { label: "Sắp diễn ra", tone: "blue" }, Past: { label: "Đã diễn ra", tone: "green" }, Cancelled: { label: "Đã hủy", tone: "gray" },
 };
 
-type WorkRow = { key: string; kind: "task" | "meeting"; sort: number; code: string; title: string; status: string; badge: { label: string; tone: string }; start: string | null; due: string | null; extra: string };
+type WorkRow = { key: string; id: string; kind: "task" | "meeting"; sort: number; code: string; title: string; status: string; badge: { label: string; tone: string }; start: string | null; due: string | null; extra: string };
 
 /**
  * HRM tasks and meetings of one SYS employee, shown only through a link a person approved. Read-only: people keep updating in HRM.
@@ -84,6 +84,7 @@ type WorkRow = { key: string; kind: "task" | "meeting"; sort: number; code: stri
 export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
   const res = useAsync(() => Promise.all([sysApi.hrmTasks(sysEmployeeId), sysApi.hrmMeetings(sysEmployeeId)]), [sysEmployeeId]);
   const [tab, setTab] = useState<"all" | "task" | "meeting">("all");
+  const [open, setOpen] = useState<string | null>(null);
   if (res.loading) return <Card title="Công việc & lịch họp (HRM)"><LoadingState label="Đang tải…" /></Card>;
   if (res.error || !res.data) return <Card title="Công việc & lịch họp (HRM)"><ErrorState message={res.error?.message ?? "Lỗi"} onRetry={res.reload} /></Card>;
   const [t, m] = res.data;
@@ -96,9 +97,9 @@ export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
   const taskOrder = { Overdue: 0, Open: 1, Done: 2 } as const;
   const meetingOrder = { Upcoming: 0, Past: 1, Cancelled: 2 } as const;
   const rows: WorkRow[] = [
-    ...t.items.map((x, i): WorkRow => ({ key: "t" + x.hrmTaskId, kind: "task", sort: taskOrder[x.state] * 100000 + i, code: x.code ?? x.hrmTaskId, title: x.title ?? "—", status: x.statusText ?? "—",
+    ...t.items.map((x, i): WorkRow => ({ key: "t" + x.hrmTaskId, id: x.hrmTaskId, kind: "task", sort: taskOrder[x.state] * 100000 + i, code: x.code ?? x.hrmTaskId, title: x.title ?? "—", status: x.statusText ?? "—",
       badge: TASK_STATE[x.state], start: x.startDate, due: x.dueDate ? sysDate(x.dueDate) + (x.dueTime ? " " + x.dueTime : "") : null, extra: x.solutionCode ?? x.prospectiveProjectCode ?? "—" })),
-    ...m.items.map((x, i): WorkRow => ({ key: "m" + x.hrmMeetingId, kind: "meeting", sort: meetingOrder[x.state] * 100000 + i, code: x.code ?? x.hrmMeetingId, title: x.name ?? "—", status: x.statusName ?? "—",
+    ...m.items.map((x, i): WorkRow => ({ key: "m" + x.hrmMeetingId, id: x.hrmMeetingId, kind: "meeting", sort: meetingOrder[x.state] * 100000 + i, code: x.code ?? x.hrmMeetingId, title: x.name ?? "—", status: x.statusName ?? "—",
       badge: MEETING_STATE[x.state], start: x.startDate, due: x.startDate ? sysDate(x.startDate) + (x.startTime ? " " + x.startTime : "") : null, extra: x.roomName ?? x.location ?? "—" })),
   ];
   const shown = rows.filter((r) => tab === "all" || r.kind === tab).sort((a, b) => a.sort - b.sort);
@@ -120,14 +121,38 @@ export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
         <div className="table-wrap"><table className="table">
           <thead><tr><th>Loại</th><th>Mã</th><th>Nội dung</th><th>Trạng thái HRM</th><th>Tình trạng</th><th>Bắt đầu</th><th>Hạn / giờ họp</th><th>Giải pháp · dự án / phòng</th></tr></thead>
           <tbody>{shown.map((r) => (
-            <tr key={r.key} className="row-hrm">
-              <td>{r.kind === "task" ? "Công việc" : "Họp"} <b className="tag-hrm">(HRM)</b></td>
-              <td><code>{r.code}</code></td><td>{r.title} <b className="tag-hrm">(HRM)</b></td><td>{r.status}</td>
-              <td><Badge tone={r.badge.tone as "red" | "blue" | "green" | "gray"}>{r.badge.label}</Badge></td>
-              <td>{sysDate(r.start)}</td><td>{r.due ?? "—"}</td><td>{r.extra}</td>
-            </tr>))}</tbody>
+            <Fragment key={r.key}>
+              <tr className="row-hrm row-click" onClick={() => setOpen(open === r.key ? null : r.key)} aria-expanded={open === r.key}>
+                <td>{open === r.key ? "▾" : "▸"} {r.kind === "task" ? "Công việc" : "Họp"} <b className="tag-hrm">(HRM)</b></td>
+                <td><code>{r.code}</code></td><td>{r.title} <b className="tag-hrm">(HRM)</b></td><td>{r.status}</td>
+                <td><Badge tone={r.badge.tone as "red" | "blue" | "green" | "gray"}>{r.badge.label}</Badge></td>
+                <td>{sysDate(r.start)}</td><td>{r.due ?? "—"}</td><td>{r.extra}</td>
+              </tr>
+              {open === r.key && <tr className="row-hrm"><td colSpan={8}><HrmDetailPanel kind={r.kind} id={r.id} /></td></tr>}
+            </Fragment>))}</tbody>
         </table></div>)}
     </Card>
+  );
+}
+
+/** Content of one HRM task / meeting, read live from HRM when a row is opened (nothing is stored, nothing is written back). */
+function HrmDetailPanel({ kind, id }: { kind: "task" | "meeting"; id: string }) {
+  const res = useAsync(() => (kind === "task" ? sysApi.hrmTaskDetail(id) : sysApi.hrmMeetingDetail(id)), [kind, id]);
+  if (res.loading) return <LoadingState label="Đang đọc chi tiết từ HRM…" />;
+  if (res.error || !res.data) {
+    const status = res.error instanceof ApiError ? res.error.status : 0;
+    return <ErrorState message={status === 409 ? "Chưa có token HRM. Dán token ở trang Ánh xạ nhân viên HRM."
+      : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới rồi mở lại." : res.error?.message ?? "Lỗi"} onRetry={res.reload} />;
+  }
+  const d = res.data;
+  return (
+    <div className="hrm-detail">
+      <h4>{d.title ?? d.code ?? d.id} <b className="tag-hrm">(HRM)</b></h4>
+      <dl className="hrm-fields">{d.fields.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
+      {d.texts.map((t) => <div key={t.label}><b>{t.label}</b><p className="hrm-text">{t.text}</p></div>)}
+      {d.lists.map((l) => <div key={l.title}><b>{l.title} ({l.items.length})</b><ul>{l.items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>)}
+      {d.texts.length === 0 && d.lists.length === 0 && <p>HRM không có nội dung mô tả cho mục này.</p>}
+    </div>
   );
 }
 
