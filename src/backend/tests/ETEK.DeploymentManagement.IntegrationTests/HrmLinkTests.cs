@@ -145,6 +145,12 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(Post("/api/hrm/employee-links/propose", Hrm))).StatusCode);
     }
 
+    private sealed class StubFn(Func<HttpRequestMessage, string> body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body(r)) });
+    }
+
     private sealed class Stub(HttpStatusCode code, string body, Action<HttpRequestMessage>? seen = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
@@ -247,5 +253,66 @@ public sealed class HrmLinkApiTests : IDisposable
         Assert.Contains("\"rejected\":true", await http.GetStringAsync("/api/hrm/token"));
         await http.SendAsync(Put("/api/hrm/token", new { token = "fresh-token-value-22" }));
         Assert.Contains("\"rejected\":false", await http.GetStringAsync("/api/hrm/token"));
+    }
+
+    private const string Task1 = "{\"id\":756,\"code\":\"ETEK.TASK.NB.26.0183\",\"title\":\"Việc A\",\"task_type_text\":\"Nhiệm vụ cụ thể\",\"status\":4,\"status_text\":\"Đang thực hiện\",\"assignee_id\":1783,\"assignee_name\":\"Vũ Hoàng Giang\",\"start_date\":\"23/12/2020\",\"due_date\":\"26/12/2020\",\"due_time\":\"17:30\",\"estimated_time\":4,\"deadline_state_text\":\"Trong hạn\"}";
+    private const string Task2 = "{\"id\":757,\"code\":\"ETEK.TASK.NB.26.0184\",\"title\":\"Việc B\",\"status\":8,\"status_text\":\"Hoàn thành\",\"assignee_id\":1783,\"due_date\":\"01/01/2020\"}";
+    private const string Task3 = "{\"id\":758,\"code\":\"ETEK.TASK.NB.26.0185\",\"title\":\"Việc C\",\"status\":3,\"status_text\":\"Chờ bắt đầu\",\"assignee_id\":1783,\"due_date\":\"31/12/2099\"}";
+
+    [Fact]
+    public void HRM_task_rows_are_read_with_dd_MM_yyyy_dates_and_the_page_count()
+    {
+        var (items, last) = ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient.ParseTasks("{\"data\":[" + Task1 + "],\"meta\":{\"last_page\":3}}");
+        var t = Assert.Single(items);
+        Assert.Equal(3, last);
+        Assert.Equal(("756", 4, "1783", new DateOnly(2020, 12, 26), 4m), (t.HrmTaskId, t.StatusCode, t.AssigneeHrmId, t.DueDate, t.EstimatedHours));
+        Assert.Null(ETEK.DeploymentManagement.Infrastructure.Hrm.HrmEmployeeClient.Date("2020-12-26"));   // other formats are not guessed
+    }
+
+    [Fact]
+    public void Only_status_8_is_done_and_overdue_is_computed_from_the_due_date_not_taken_from_HRM_text()
+    {
+        var today = new DateOnly(2026, 12, 24);
+        Assert.Equal("Done", HrmTaskState.Of(8, new DateOnly(2020, 1, 1), today));
+        Assert.Equal("Overdue", HrmTaskState.Of(4, new DateOnly(2026, 12, 23), today));
+        Assert.Equal("Open", HrmTaskState.Of(4, new DateOnly(2026, 12, 24), today));   // due today is not overdue
+        Assert.Equal("Open", HrmTaskState.Of(3, null, today));
+    }
+
+    [Fact]
+    public async Task Task_import_walks_every_page_is_idempotent_and_tasks_show_only_through_an_approved_link()
+    {
+        SeedSys(); var urls = new List<string>();
+        using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("Database:MigrateOnStartup", "false"); b.UseSetting("Access:AllowAnonymousRead", "true");
+            b.UseSetting("Credentials:Key", "k"); b.UseSetting("HrmIntegration:BaseUrl", "https://hrm.example.test"); b.UseSetting("HrmIntegration:Token", "t-0123456789");
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<AppDbContext>(); s.RemoveAll<DbContextOptions<AppDbContext>>(); s.AddScoped(_ => _db.NewContext());
+                s.AddHttpClient("hrm").ConfigurePrimaryHttpMessageHandler(() => new StubFn(r =>
+                {
+                    urls.Add(r.RequestUri!.PathAndQuery);
+                    return r.RequestUri.Query.Contains("page=1") ? "{\"data\":[" + Task1 + "," + Task2 + "],\"meta\":{\"last_page\":2}}" : "{\"data\":[" + Task3 + "],\"meta\":{\"last_page\":2}}";
+                }));
+            });
+        });
+        var http = f.CreateClient();
+        var r = await (await http.SendAsync(Post("/api/hrm/tasks/import"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((2, 3, 3, 0), (r.GetProperty("pages").GetInt32(), r.GetProperty("fetched").GetInt32(), r.GetProperty("added").GetInt32(), r.GetProperty("updated").GetInt32()));
+        r = await (await http.SendAsync(Post("/api/hrm/tasks/import"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((0, 3), (r.GetProperty("added").GetInt32(), r.GetProperty("updated").GetInt32()));   // same data again: no duplicates
+        Assert.All(urls, u => Assert.StartsWith("/api/v1/assign/tasks?", u));
+
+        // not linked yet: nothing is shown for the person
+        var none = await http.GetFromJsonAsync<JsonElement>("/api/hrm/tasks?sysEmployeeId=s-giang");
+        Assert.False(none.GetProperty("linked").GetBoolean()); Assert.Equal(0, none.GetProperty("items").GetArrayLength());
+
+        await http.SendAsync(Post("/api/hrm/employee-links/propose", new { employees = new[] { new { id = "1783", name = "Vũ Hoàng Giang" } } }));
+        await http.SendAsync(Post("/api/hrm/employee-links/1783/approve"));
+        var mine = await http.GetFromJsonAsync<JsonElement>("/api/hrm/tasks?sysEmployeeId=s-giang");
+        var c = mine.GetProperty("counts");
+        Assert.Equal((3, 1, 1, 1), (c.GetProperty("total").GetInt32(), c.GetProperty("open").GetInt32(), c.GetProperty("overdue").GetInt32(), c.GetProperty("done").GetInt32()));
+        Assert.Equal("ETEK.TASK.NB.26.0183", mine.GetProperty("items")[0].GetProperty("code").GetString());   // overdue first
     }
 }

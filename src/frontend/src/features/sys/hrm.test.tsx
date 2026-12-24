@@ -21,6 +21,7 @@ function mock(data: HrmLinkList) {
       return new Response(JSON.stringify(row({ status: "Approved" })), { status: 200 });
     }
     if (url.pathname === "/api/hrm/employee-links") return new Response(JSON.stringify(data), { status: 200 });
+    if (url.pathname === "/api/hrm/tasks/summary") return new Response(JSON.stringify({ counts: { total: 3, open: 1, overdue: 1, done: 1 }, assignees: 2, linkedAssignees: 1, lastImportedAt: "2026-12-24T04:00:00Z" }), { status: 200 });
     return new Response(JSON.stringify([]), { status: 200 });   // source status etc.
   }));
 }
@@ -72,6 +73,20 @@ describe("HRM ↔ SYS employee links page", () => {
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ path: "/api/hrm/token", body: { token: "abc.def.ghi-123456" }, header: "1" });
     await waitFor(() => expect(box.value).toBe(""));
+  });
+
+  it("reading HRM tasks posts once to the local import route and reports what was read", async () => {
+    mock(list([]));
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === "/api/hrm/tasks/import") { posts.push({ path, body: null, header: new Headers(init?.headers).get("X-ETEK-UI") }); return new Response(JSON.stringify({ pages: 2, fetched: 7, added: 5, updated: 2, complete: true, stoppedBy: null }), { status: 200 }); }
+      return base(input, init);
+    }));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Đọc công việc từ HRM" }));
+    expect(await screen.findByText(/Đã đọc 7 việc qua 2 trang: thêm 5, cập nhật 2/)).toBeTruthy();
+    expect(posts.map((p) => p.path)).toEqual(["/api/hrm/tasks/import"]);
   });
 
   it("shows the counts and approving a proposal posts to the local API only", async () => {

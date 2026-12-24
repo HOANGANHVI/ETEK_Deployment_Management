@@ -12,6 +12,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PlanItemSnapshot> PlanItemSnapshots => Set<PlanItemSnapshot>();
     public DbSet<SysCredential> SysCredentials => Set<SysCredential>();
     public DbSet<HrmToken> HrmTokens => Set<HrmToken>();
+    public DbSet<HrmTask> HrmTasks => Set<HrmTask>();
     public DbSet<HrmEmployeeLink> HrmEmployeeLinks => Set<HrmEmployeeLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -37,6 +38,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.PayloadHash).HasMaxLength(64);
             b.HasIndex(x => new { x.SysRecordId, x.CapturedAt });
             b.HasOne<SysRecord>().WithMany().HasForeignKey(x => x.SysRecordId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<HrmTask>(b =>
+        {
+            b.ToTable("hrm_task");
+            b.HasKey(x => x.HrmTaskId);
+            b.Property(x => x.HrmTaskId).HasMaxLength(64);
+            b.Property(x => x.Code).HasMaxLength(64);
+            b.Property(x => x.Title).HasMaxLength(1000);
+            b.Property(x => x.TaskType).HasMaxLength(128);
+            b.Property(x => x.StatusText).HasMaxLength(128);
+            b.Property(x => x.AssigneeHrmId).HasMaxLength(64);
+            b.Property(x => x.AssigneeName).HasMaxLength(300);
+            b.Property(x => x.CreatedByName).HasMaxLength(300);
+            b.Property(x => x.DueTime).HasMaxLength(16);
+            b.Property(x => x.SolutionCode).HasMaxLength(128);
+            b.Property(x => x.SolutionName).HasMaxLength(500);
+            b.Property(x => x.ProspectiveProjectCode).HasMaxLength(128);
+            b.Property(x => x.ProspectiveProjectName).HasMaxLength(500);
+            b.Property(x => x.DeadlineStateText).HasMaxLength(128);
+            b.HasIndex(x => x.AssigneeHrmId);
         });
         modelBuilder.Entity<HrmToken>(b =>
         {

@@ -60,7 +60,13 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
         return t.Length is >= 10 and <= 4000 && !t.Any(char.IsWhiteSpace) ? t : null;
     }
 
-    public async Task<IReadOnlyList<PersonRef>> GetEmployeesAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<PersonRef>> GetEmployeesAsync(CancellationToken ct) => Parse(await GetJsonAsync(Path, ct));
+
+    /// <summary>One page of assign/tasks. Pagination is driven by meta.last_page; the caller bounds the number of pages.</summary>
+    public async Task<(IReadOnlyList<HrmTaskRecord> Items, int LastPage)> GetTasksPageAsync(int page, int perPage, CancellationToken ct)
+        => ParseTasks(await GetJsonAsync($"/api/v1/assign/tasks?sort_dir=desc&page={page}&per_page={perPage}", ct));
+
+    private async Task<string> GetJsonAsync(string path, CancellationToken ct)
     {
         var o = options.Value;
         if (!HasBaseUrl) throw new HrmFetchException(HrmFetchError.NotConfigured, "HRM base URL is not set.");
@@ -75,7 +81,7 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
         else token = string.IsNullOrWhiteSpace(o.Token) ? null : o.Token.Trim();
         if (token is null) throw new HrmFetchException(HrmFetchError.NotConfigured, "No HRM token.");
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, o.BaseUrl.TrimEnd('/') + Path);
+        using var req = new HttpRequestMessage(HttpMethod.Get, o.BaseUrl.TrimEnd('/') + path);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         HttpResponseMessage res;
@@ -90,13 +96,18 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
                 throw new HrmFetchException(HrmFetchError.TokenRejected, "HRM rejected the token (expired or invalid).");
             }
             if (!res.IsSuccessStatusCode) throw new HrmFetchException(HrmFetchError.Unavailable, $"HRM returned HTTP {(int)res.StatusCode}.");
-            try { return Parse(await res.Content.ReadAsStringAsync(ct)); }
-            catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+            return await res.Content.ReadAsStringAsync(ct);
         }
     }
 
     /// <summary>Observed shape (HAR 2026-12-24): { data: [ { id, fullname|name, code, email, department_name } ] }.</summary>
     public static IReadOnlyList<PersonRef> Parse(string json)
+    {
+        try { return ParseCore(json); }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    private static IReadOnlyList<PersonRef> ParseCore(string json)
     {
         using var d = JsonDocument.Parse(json);
         if (!d.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
@@ -113,4 +124,33 @@ public sealed class HrmEmployeeClient(IHttpClientFactory http, IOptions<HrmInteg
         }
         return list;
     }
+
+    /// <summary>Observed (HAR 2026-12-24): { data: [ { id, code, title, task_type_text, status, status_text, assignee_id, assignee_name, start_date, due_date, ... } ], meta: { last_page } }.</summary>
+    public static (IReadOnlyList<HrmTaskRecord> Items, int LastPage) ParseTasks(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            if (!d.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new JsonException("data array missing");
+            var last = d.RootElement.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("last_page", out var lp) && lp.TryGetInt32(out var n) ? n : 1;
+            var list = new List<HrmTaskRecord>();
+            foreach (var e in data.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object) continue;
+                string? S(string k) => e.TryGetProperty(k, out var v) ? v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => null } : null;
+                var id = S("id");
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                int? status = int.TryParse(S("status"), out var sc) ? sc : null;
+                decimal? est = decimal.TryParse(S("estimated_time"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var h) ? h : null;
+                list.Add(new HrmTaskRecord(id.Trim(), S("code"), S("title"), S("task_type_text"), status, S("status_text"), S("assignee_id"), S("assignee_name"), S("created_by_name"),
+                    Date(S("start_date")), Date(S("due_date")), S("due_time"), est, S("solution_code"), S("solution_name"), S("prospective_project_code"), S("prospective_project_name"), S("deadline_state_text")));
+            }
+            return (list, Math.Max(1, last));
+        }
+        catch (JsonException) { throw new HrmFetchException(HrmFetchError.BadResponse, "HRM response was not the expected JSON."); }
+    }
+
+    /// <summary>HRM writes dates as dd/MM/yyyy (OBSERVED). Anything else is left empty rather than guessed.</summary>
+    public static DateOnly? Date(string? s) =>
+        DateOnly.TryParseExact(s?.Trim(), "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
 }

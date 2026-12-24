@@ -34,6 +34,28 @@ public static class HrmEndpoints
             return Results.Ok(await hrm.StatusAsync(ct));
         });
 
+        reads.MapGet("/hrm/tasks/summary", async (HrmTaskService tasks, CancellationToken ct) => Results.Ok(await tasks.SummaryAsync(ct)));
+        reads.MapGet("/hrm/tasks", async (string? sysEmployeeId, HrmTaskService tasks, CancellationToken ct) =>
+            string.IsNullOrWhiteSpace(sysEmployeeId) ? Results.BadRequest(new { error = "SysEmployeeIdRequired" }) : Results.Ok(await tasks.ForEmployeeAsync(sysEmployeeId.Trim(), ct)));
+        // Reads HRM tasks (GET only, bounded pages, no retry). A refused token stops at once. Nothing is written to HRM or SYS.
+        reads.MapPost("/hrm/tasks/import", async (HttpContext ctx, HrmTaskService tasks, IAuditLog audit, CancellationToken ct) =>
+        {
+            if (!ctx.Request.Headers.ContainsKey(SysAccountEndpoints.UiHeader)) return Results.BadRequest(new { error = "MissingHeader" });
+            try
+            {
+                var r = await tasks.ImportAsync(ct);
+                await audit.RecordAsync(Actor(ctx), "hrm.tasks.import", "hrm", r.StoppedBy is null ? "ok" : "partial", $"pages={r.Pages}, fetched={r.Fetched}, added={r.Added}, updated={r.Updated}, stoppedBy={r.StoppedBy}", ct);
+                return r.StoppedBy is "TokenRejected" or "NotConfigured"
+                    ? Results.Json(new { error = r.StoppedBy, result = r }, statusCode: r.StoppedBy == "NotConfigured" ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway)
+                    : Results.Ok(r);
+            }
+            catch (HrmFetchException e)
+            {
+                await audit.RecordAsync(Actor(ctx), "hrm.tasks.import", "hrm", "failed", e.Error.ToString(), ct);
+                return Results.Json(new { error = e.Error.ToString() }, statusCode: e.Error == HrmFetchError.NotConfigured ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway);
+            }
+        });
+
         var g = reads.MapGroup("/hrm/employee-links");
         g.MapGet("", async (HrmEmployeeLinkService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct)));
 

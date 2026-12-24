@@ -96,6 +96,15 @@ export interface PeopleSummary {
 }
 export interface AssigneeSummary { accounts: number; assignments: number; accountsWithOverdue: number; assignmentsByState: SummaryBucket[]; accountsByItemCount: SummaryBucket[] }
 
+export type HrmTaskState = "Open" | "Overdue" | "Done";
+export interface HrmTaskCounts { total: number; open: number; overdue: number; done: number }
+export interface HrmTaskRow {
+  hrmTaskId: string; code: string | null; title: string | null; taskType: string | null; statusText: string | null; state: HrmTaskState; startDate: string | null; dueDate: string | null;
+  dueTime: string | null; estimatedHours: number | null; solutionCode: string | null; solutionName: string | null; prospectiveProjectCode: string | null; prospectiveProjectName: string | null; createdByName: string | null;
+}
+export interface HrmEmployeeTasks { linked: boolean; counts: HrmTaskCounts; lastImportedAt: string | null; items: HrmTaskRow[] }
+export interface HrmTaskSummary { counts: HrmTaskCounts; assignees: number; linkedAssignees: number; lastImportedAt: string | null }
+export interface HrmTaskImport { pages: number; fetched: number; added: number; updated: number; complete: boolean; stoppedBy: string | null }
 export interface HrmTokenStatus { configured: boolean; source: "app" | "env" | "none"; updatedAt: string | null; rejected: boolean; canSave: boolean }
 export interface SysAccount { username: string; source: "app" | "env"; hasPassword: boolean; updatedAt: string | null; rejected: string | null; canSave: boolean }
 export interface RefreshResult { changed: boolean; error: string | null }
@@ -164,6 +173,9 @@ export const sysApi = {
   hrmPropose: (employees: { id: string; name: string }[]) => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/propose", { employees }),
   hrmToken: () => get<HrmTokenStatus>("/api/hrm/token"),
   hrmSaveToken: (token: string) => send<HrmTokenStatus>("PUT", "/api/hrm/token", { token }),
+  hrmTasks: (sysEmployeeId: string) => get<HrmEmployeeTasks>("/api/hrm/tasks", { sysEmployeeId }),
+  hrmTaskSummary: () => get<HrmTaskSummary>("/api/hrm/tasks/summary"),
+  hrmImportTasks: () => send<HrmTaskImport>("POST", "/api/hrm/tasks/import"),
   hrmImport: () => send<HrmLinkSummary>("POST", "/api/hrm/employee-links/import-from-hrm"),
   hrmApprove: (hrmId: string, sysEmployeeId?: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/approve`, { sysEmployeeId: sysEmployeeId ?? null }),
   hrmReject: (hrmId: string) => send<HrmLinkRow>("POST", `/api/hrm/employee-links/${encodeURIComponent(hrmId)}/reject`),

@@ -90,6 +90,31 @@ public sealed class HrmToken
     public DateTime? RejectedAt { get; set; }
 }
 
+/// <summary>An HRM task mirrored read-only (D-026). Keyed by the stable HRM task id; assignee is the HRM employee id, linked to SYS only through an approved hrm_employee_link.</summary>
+public sealed class HrmTask
+{
+    public required string HrmTaskId { get; set; }
+    public string? Code { get; set; }
+    public string? Title { get; set; }
+    public string? TaskType { get; set; }
+    public int? StatusCode { get; set; }
+    public string? StatusText { get; set; }
+    public string? AssigneeHrmId { get; set; }
+    public string? AssigneeName { get; set; }
+    public string? CreatedByName { get; set; }
+    public DateOnly? StartDate { get; set; }
+    public DateOnly? DueDate { get; set; }
+    public string? DueTime { get; set; }
+    public decimal? EstimatedHours { get; set; }
+    public string? SolutionCode { get; set; }
+    public string? SolutionName { get; set; }
+    public string? ProspectiveProjectCode { get; set; }
+    public string? ProspectiveProjectName { get; set; }
+    public string? DeadlineStateText { get; set; }
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
 /// <summary>The SYS sign-in saved from the app (single row). The password is encrypted and never returned by any API.</summary>
 public sealed class SysCredential
 {

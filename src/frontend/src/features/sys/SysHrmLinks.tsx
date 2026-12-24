@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Card, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader, Tabs } from "../../shared/components/ui";
 import { CodeDonut } from "./SysCharts";
-import { ApiError, instantVn, sysApi, useAsync, type HrmLinkRow, type HrmLinkStatus } from "./sysApi";
+import { ApiError, instantVn, sysApi, sysDate, useAsync, type HrmLinkRow, type HrmLinkStatus, type HrmTaskState } from "./sysApi";
 
 type Tone = "green" | "red" | "amber" | "blue" | "gray";
 const STATUS: Record<HrmLinkStatus, { label: string; tone: Tone }> = {
@@ -63,6 +63,80 @@ export function HrmTokenCard({ onSaved }: { onSaved?: () => void }) {
       </form>
       {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
       {d && !d.canSave && <p className="account-bad">Máy chủ chưa cấu hình cơ sở dữ liệu nên chưa lưu được.</p>}
+    </Card>
+  );
+}
+
+const TASK_STATE: Record<HrmTaskState, { label: string; tone: "red" | "blue" | "green" }> = {
+  Overdue: { label: "Quá hạn", tone: "red" }, Open: { label: "Đang mở", tone: "blue" }, Done: { label: "Hoàn thành", tone: "green" },
+};
+
+/** HRM tasks of one SYS employee, shown only through a link a person approved. Read-only: the person keeps updating tasks in HRM. */
+export function HrmTasksCard({ sysEmployeeId }: { sysEmployeeId: string }) {
+  const res = useAsync(() => sysApi.hrmTasks(sysEmployeeId), [sysEmployeeId]);
+  if (res.loading) return <Card title="Công việc trên HRM"><LoadingState label="Đang tải…" /></Card>;
+  if (res.error || !res.data) return <Card title="Công việc trên HRM"><ErrorState message={res.error?.message ?? "Lỗi"} onRetry={res.reload} /></Card>;
+  const d = res.data;
+  if (!d.linked) return (
+    <Card title="Công việc trên HRM">
+      <EmptyState title="Chưa nối với nhân viên HRM" hint="Duyệt ánh xạ nhân viên này ở trang Ánh xạ nhân viên HRM thì công việc HRM mới hiện ở đây." />
+      <Link className="btn" to="/hrm-links">Mở trang ánh xạ</Link>
+    </Card>
+  );
+  const c = d.counts;
+  return (
+    <Card title="Công việc trên HRM" subtitle={`${c.total} việc · đọc từ HRM ${instantVn(d.lastImportedAt)}`}>
+      <div className="kpi-row">
+        <KpiCard label="Tổng việc" value={c.total} />
+        <KpiCard label="Đang mở" value={c.open} tone="blue" />
+        <KpiCard label="Quá hạn" value={c.overdue} tone={c.overdue ? "red" : undefined} />
+        <KpiCard label="Hoàn thành" value={c.done} tone="green" />
+      </div>
+      {d.items.length === 0 ? <EmptyState title="Không có công việc nào được giao trên HRM" /> : (
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Mã</th><th>Công việc</th><th>Trạng thái HRM</th><th>Tình trạng hạn</th><th>Bắt đầu</th><th>Hạn</th><th>Giải pháp / dự án</th></tr></thead>
+          <tbody>{d.items.map((t) => (
+            <tr key={t.hrmTaskId}>
+              <td><code>{t.code ?? t.hrmTaskId}</code></td><td>{t.title ?? "—"}</td><td>{t.statusText ?? "—"}</td>
+              <td><Badge tone={TASK_STATE[t.state].tone}>{TASK_STATE[t.state].label}</Badge></td>
+              <td>{sysDate(t.startDate)}</td><td>{sysDate(t.dueDate)}{t.dueTime ? ` ${t.dueTime}` : ""}</td>
+              <td>{t.solutionCode ?? t.prospectiveProjectCode ?? "—"}</td>
+            </tr>))}</tbody>
+        </table></div>)}
+    </Card>
+  );
+}
+
+function TaskImportCard() {
+  const sum = useAsync(sysApi.hrmTaskSummary, []);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const d = sum.data;
+
+  async function run() {
+    setBusy(true); setMessage(null);
+    try {
+      const r = await sysApi.hrmImportTasks();
+      setMessage({ ok: r.complete, text: `Đã đọc ${r.fetched} việc qua ${r.pages} trang: thêm ${r.added}, cập nhật ${r.updated}.${r.complete ? "" : ` Dừng giữa chừng (${r.stoppedBy}).`}` });
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      setMessage({ ok: false, text: status === 409 ? "Chưa có token HRM. Dán token ở khung bên trên."
+        : status === 502 ? "HRM từ chối token (hết hạn?) hoặc không phản hồi. Dán token mới ở khung bên trên." : e instanceof Error ? e.message : String(e) });
+    } finally { setBusy(false); sum.reload(); }
+  }
+
+  return (
+    <Card title="Công việc HRM" subtitle={d?.lastImportedAt ? `Đọc lần cuối: ${instantVn(d.lastImportedAt)}` : "Chưa đọc lần nào"}>
+      {d && <div className="kpi-row">
+        <KpiCard label="Việc đã đọc" value={d.counts.total} />
+        <KpiCard label="Quá hạn" value={d.counts.overdue} tone={d.counts.overdue ? "red" : undefined} />
+        <KpiCard label="Người được giao" value={d.assignees} />
+        <KpiCard label="Đã nối với SYS" value={d.linkedAssignees} tone="green" />
+      </div>}
+      <div className="account-actions">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void run()}>{busy ? "Đang đọc…" : "Đọc công việc từ HRM"}</button>
+      </div>
+      {message && <p role="status" className={message.ok ? "account-ok" : "account-bad"}>{message.text}</p>}
     </Card>
   );
 }
@@ -179,6 +253,7 @@ export function SysHrmLinksPage() {
         <KpiCard label="Đã từ chối" value={s.rejected} />
       </div>
       <HrmTokenCard />
+      <TaskImportCard />
       <div className="grid-2">
         <CodeDonut title="Trạng thái ánh xạ" subtitle="Theo số nhân viên HRM đã nhập" data={donut} />
         <ImportCard onDone={res.reload} />

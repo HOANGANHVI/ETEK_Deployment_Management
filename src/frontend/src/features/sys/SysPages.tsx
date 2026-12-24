@@ -7,7 +7,7 @@ import {
   ApiError, DATASET_LABEL, instantVn, sysApi, sysDate, useAsync,
   type AssigneeItem, type EmployeeItem, type Paged, type PlanItem, type PlanItemRow, type ProjectItem, type RequirementItem, type SolutionItem, type SummaryBucket, type SyncRun, type ProjectMembers } from "./sysApi";
 import { lastSync, useSource } from "./SysShell";
-import { HrmTokenCard } from "./SysHrmLinks";
+import { HrmTasksCard, HrmTokenCard } from "./SysHrmLinks";
 import { SummaryCharts, EmployeeTimelineChart } from "./SysCharts";
 import { AssigneesStats, EmployeeDetailStats, EmployeesStats, ProjectDetailStats, ProjectsStats, RelatedStats, RequirementDetailStats, RequirementsStats, SolutionDetailStats, SolutionsStats, SyncStats, TasksStats } from "./SysStats";
 import { ITEM_STATES, ITEM_STATE_ORDER, PROJECT_STATES, PROJECT_STATE_ORDER, StateBadge } from "./SysStatus";
@@ -616,6 +616,7 @@ export function SysEmployeeDetailPage() {
           {projects.length === 0 ? <EmptyState title="Chưa tham gia dự án nào" /> : <ul className="plain-list">{projects.map((p) => <li key={p.id}><Link className="ent-link" to={"/projects/" + encodeURIComponent(p.id)}>{txt(p.code)}</Link> {txt(p.name)} {p.state && <StateBadge kind="project" state={p.state} />} {p.role && <Badge tone="blue">{p.role}</Badge>}</li>)}</ul>}
         </Card>
       </div>
+      <HrmTasksCard sysEmployeeId={e.id} />
       <div className="grid-2">
         <Card title="Giải pháp nhận" subtitle={"Theo ReceiverId · " + solutions.length}>
           {solutions.length === 0 ? <EmptyState title="Không có" /> : <ul className="plain-list">{solutions.map((s) => <li key={s.id}><Link className="ent-link" to={"/solutions/" + encodeURIComponent(s.id)}>{txt(s.code)}</Link> {txt(s.name)} {s.state && <StateBadge kind="item" state={s.state} />}</li>)}</ul>}
